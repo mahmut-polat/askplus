@@ -276,7 +276,15 @@ export function createApp({
     if (route === 'GET /api/items') {
       require_(who, 'agent', 'human');
       const filter = { status: searchParams.get('status') ?? undefined, project: searchParams.get('project') ?? undefined, chat: searchParams.get('chat') ?? undefined };
-      return sendJson(res, 200, { items: store.list(filter).map(view) });
+      const items = store.list(filter).map(view);
+      // ?limit=N keeps the N most recently answered or asked, so the panel never pulls the whole history.
+      const limit = Number(searchParams.get('limit'));
+      if (Number.isInteger(limit) && limit > 0) {
+        const when = (item) => item.answer?.at ?? item.createdAt;
+        items.sort((a, b) => when(b).localeCompare(when(a)));
+        return sendJson(res, 200, { items: items.slice(0, limit) });
+      }
+      return sendJson(res, 200, { items });
     }
 
     if (route === 'POST /api/items') {

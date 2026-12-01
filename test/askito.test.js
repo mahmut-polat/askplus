@@ -649,6 +649,19 @@ describe('server', () => {
     assert.equal(read.answer.comment, 'yes');
   });
 
+  test('limit returns only the most recently answered items', async () => {
+    const first = await create({ kind: 'approval', title: 'Limit one' });
+    const second = await create({ kind: 'approval', title: 'Limit two' });
+    await call('POST', `/api/items/${second.id}/answer`, { headers: human(), body: { decision: 'approved' } });
+    await call('POST', `/api/items/${first.id}/answer`, { headers: human(), body: { decision: 'approved' } });
+    const all = (await call('GET', '/api/items?status=answered', { headers: agent })).json().items;
+    const limited = (await call('GET', '/api/items?status=answered&limit=1', { headers: agent })).json().items;
+    assert.ok(all.length >= 2);
+    assert.equal(limited.length, 1);
+    const latest = all.map((item) => item.answer.at).sort().at(-1);
+    assert.equal(limited[0].answer.at, latest);
+  });
+
   test('an item is reached by its number, with or without #', async () => {
     const item = await create({ kind: 'approval', title: 'By number' });
     assert.ok(Number.isInteger(item.number));

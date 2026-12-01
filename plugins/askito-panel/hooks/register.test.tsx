@@ -44,9 +44,10 @@ const catalogs: string[] = []
 type Fetch = { url: string; init?: { method?: string; headers?: Record<string, string>; body?: string } }
 
 const beats: string[] = []
+const fetched: string[] = []
 const prompts: string[] = []
 
-async function start($: any, on: any, options: { installed?: boolean; items?: object[]; agents?: object[]; done?: object[]; links?: object[]; config?: string } = {}) {
+async function start($: any, on: any, options: { installed?: boolean; items?: object[]; agents?: object[]; done?: object[] | 'fail'; links?: object[]; config?: string } = {}) {
   const sent: Fetch[] = []
   let open: object[] = options.items ?? [ITEM]
   on('session.id', () => ({ value: 'this-chat' }))
@@ -65,6 +66,7 @@ async function start($: any, on: any, options: { installed?: boolean; items?: ob
     return { value: e.path.endsWith('ui.token') ? 'secret\n' : (options.config ?? '{"language":"en"}') }
   })
   on('http.fetch', (_: unknown, e: Fetch) => {
+    fetched.push(e.url)
     if (e.url.endsWith('/api/sessions/beat')) {
       beats.push(JSON.parse(e.init?.body ?? '{}').sessionId)
       return { value: { status: 200, ok: true, headers: {}, text: '{}' } }
@@ -74,7 +76,9 @@ async function start($: any, on: any, options: { installed?: boolean; items?: ob
       open = []
       return { value: { status: 200, ok: true, headers: {}, text: '{}' } }
     }
-    const list = e.url.includes('status=answered') ? (options.agents ?? []) : e.url.includes('status=done') ? (options.done ?? []) : open
+    // The real inbox once sent 1.4 MB of closed items here, and the fetch failed.
+    if (e.url.includes('status=done') && options.done === 'fail') throw new Error('response too large')
+    const list = e.url.includes('status=answered') ? (options.agents ?? []) : e.url.includes('status=done') ? ((options.done as object[]) ?? []) : open
     if (e.url.includes('/i18n/')) catalogs.push(e.url)
     const text = e.url.includes('/i18n/')
       ? JSON.stringify(WORDS)
@@ -368,6 +372,22 @@ test('Files lists files on this computer, and Open asks askito to open one', asy
   await ui.press({ key: 'reveal-fil1' })
   expect(sent.at(-1)?.url).toContain('/api/links/fil1/reveal')
   await ui.unmount()
+})
+
+test('Files still opens when the closed items fail to load', async ($, on) => {
+  const file = { id: 'fil2', title: 'Hearing bundle', url: null, path: '/Users/me/bundle.pdf', exists: true, body: null, project: 'billing', chat: null, account: null, createdAt: '2026-11-21T10:00:00.000Z', updatedAt: '2026-11-21T10:00:00.000Z' }
+  await start($, on, { items: [ITEM], links: [file], done: 'fail' })
+  const ui = await $.ui.mount(PANE)
+  await ui.press({ key: 'view-files' })
+  expect((await ui.find({ type: 'Text', text: 'Hearing bundle' }))?.text).toBe('Hearing bundle')
+  expect(await ui.find({ type: 'Text', text: WORDS.panelOffline })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('the panel asks for the last closed items only, never the whole history', async ($, on) => {
+  fetched.length = 0
+  await start($, on)
+  expect(fetched.find(url => url.includes('status=done'))).toContain('limit=50')
 })
 
 test('the panel is in English even when agents are told to write in Turkish', async ($, on) => {

@@ -269,9 +269,10 @@ async function refresh($: EngineInterface) {
     const answered = await request($, link, '/api/items?status=answered')
     // Done holds what the user already answered, still with its chat or closed:
     // one list, so an answered item never sits in a tab of its own.
-    const closed = await request($, link, '/api/items?status=done')
+    // A failure here must not take Links, Files or the waiting list down with it.
+    const closed = await request($, link, `/api/items?status=done&limit=${DONE_SHOWN}`).catch(() => null)
     const inFlight = answered.ok ? (JSON.parse(answered.text) as { items: InboxItem[] }).items : null
-    const finished = closed.ok ? (JSON.parse(closed.text) as { items: InboxItem[] }).items : []
+    const finished = closed?.ok ? (JSON.parse(closed.text) as { items: InboxItem[] }).items : []
     const nextAgents = inFlight
       ? [...inFlight, ...finished.sort((a, b) => (b.answer?.at ?? b.createdAt).localeCompare(a.answer?.at ?? a.createdAt)).slice(0, DONE_SHOWN)]
       : await read($, agents)

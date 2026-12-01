@@ -15,7 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 
-const { values } = parseArgs({ options: { shot: { type: 'string' }, dark: { type: 'boolean' }, width: { type: 'string', default: '1280' }, item: { type: 'string' } } });
+const { values } = parseArgs({ options: { shot: { type: 'string' }, dark: { type: 'boolean' }, width: { type: 'string', default: '1280' }, item: { type: 'string' }, tabs: { type: 'boolean' }, live: { type: 'boolean' } } });
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'askito-page-'));
@@ -27,11 +27,13 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 let browser;
 async function main() {
-  askito('start');
-  if (values.item) {
+  // --live checks the inbox already running on this computer, with its real items; it only reads.
+  const live = (...args) => execFileSync(path.join(os.homedir(), '.askito', 'bin', 'askito'), args, { encoding: 'utf8' }).trim();
+  if (!values.live) askito('start');
+  if (values.item && !values.live) {
     for (const title of ['First question', 'Second question', 'Third question']) askito('ask', title, '--project', 'demo');
   }
-  const url = askito('open', ...(values.item ? [values.item] : []), '--url');
+  const url = (values.live ? live : askito)('open', ...(values.item ? [values.item] : []), '--url');
   browser = spawn(chrome, ['--headless=new', '--disable-gpu', '--no-first-run', '--lang=tr-TR', `--user-data-dir=${path.join(work, 'chrome')}`, `--remote-debugging-port=${debugPort}`, `--window-size=${values.width},900`, 'about:blank'], { stdio: 'ignore' });
 
   let target;
@@ -47,6 +49,11 @@ async function main() {
   const pending = new Map();
   socket.addEventListener('message', (event) => {
     const message = JSON.parse(event.data);
+    if (message.method === 'Runtime.exceptionThrown') {
+      const details = message.params.exceptionDetails;
+      console.log(`page error: ${details.exception?.description ?? details.text}`);
+      process.exitCode = 1;
+    }
     pending.get(message.id)?.(message.result);
   });
   const send = (method, params = {}) => new Promise((resolve) => {
@@ -56,6 +63,7 @@ async function main() {
   });
   const evaluate = async (expression) => (await send('Runtime.evaluate', { expression, returnByValue: true }))?.result?.value;
 
+  await send('Runtime.enable');
   if (values.dark) await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
   await send('Page.navigate', { url });
   let drawn = false;
@@ -74,6 +82,22 @@ async function main() {
   console.log(`page language: ${seen.lang}`);
   console.log(`tabs: ${seen.tabs.join(', ')}`);
   seen.settings.forEach((name, index) => console.log(`${name}: ${seen.offered[index].join(', ')}`));
+
+  if (values.tabs) {
+    // Clicks every tab in turn and reports which one ends up selected, so a
+    // tab that does nothing on click shows up here.
+    const count = await evaluate("document.querySelectorAll('[role=tab]').length");
+    for (let i = 0; i < count; i += 1) {
+      const result = await evaluate(`(() => {
+        const tab = document.querySelectorAll('[role=tab]')[${i}];
+        const name = tab.textContent;
+        tab.click();
+        const selected = document.querySelector('[role=tab][aria-selected=true]')?.textContent ?? 'none';
+        return name + ' -> ' + selected + ' | ' + (document.querySelector('.head .label')?.textContent ?? '');
+      })()`);
+      console.log(`click ${result}`);
+    }
+  }
 
   if (values.item) {
     await sleep(300);
