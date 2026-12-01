@@ -5,7 +5,7 @@
     {
       "name": "askito-panel",
       "source": "./plugins/askito-panel",
-      "description": "Shows the askito inbox in a panel beside the chat, with its answer controls."
+      "description": "ask++: the inbox in a panel beside the chat, with its answer controls."
     }
   ]
 }

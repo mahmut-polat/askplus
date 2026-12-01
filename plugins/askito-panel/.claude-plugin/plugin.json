@@ -1,7 +1,9 @@
 {
   "name": "askito-panel",
+  "displayName": "ask++",
   "version": "0.1.0",
   "license": "MIT",
-  "description": "Shows the askito inbox in a panel beside the chat, with its answer controls.",
+  "author": { "name": "Mahmut Polat" },
+  "description": "ask++: the inbox in a panel beside the chat, with its answer controls.",
   "types": "./types/index.d.ts"
 }

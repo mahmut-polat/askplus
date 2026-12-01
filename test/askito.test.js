@@ -13,6 +13,7 @@ import { Sync } from '../src/cloud.js';
 import { artifactFromHook, isRunnable, openCommand, parseLinkTable } from '../src/links.js';
 import { notifyCommand } from '../src/notify.js';
 import { startScript } from '../src/run.js';
+import { panelSteps, stampPanelVersion } from '../src/setup.js';
 import { createApp } from '../src/server.js';
 import { Store } from '../src/store.js';
 import { findTranscript, wakeCommand, wakePrompt } from '../src/wake.js';
@@ -29,6 +30,27 @@ const CHAT_LINK = 'claude://claude.ai/epitaxy/local_0325ae8d-01dd-48a2-a61d-6ab7
 function newStore() {
   return new Store(path.join(tempDir(), 'items.json'));
 }
+
+describe('panel setup', () => {
+  // Removing the panel to reinstall it unloaded it from every open session, whose
+  // panes then said "askito-panel has not drawn in this pane".
+  test('an installed panel is updated, never removed', () => {
+    const steps = panelSteps(true, '/app');
+    assert.ok(steps.every((args) => !args.includes('uninstall') && !args.includes('remove')));
+    assert.deepEqual(steps.at(-1), ['plugin', 'update', 'askito-panel@askito', '--yes']);
+    assert.deepEqual(panelSteps(false, '/app'), [['plugin', 'marketplace', 'add', '/app'], ['plugin', 'install', 'askito-panel@askito']]);
+  });
+
+  test('the panel version follows its files, so an update gets its own folder', () => {
+    const dir = tempDir();
+    fs.cpSync(path.join(ROOT, 'plugins', 'askito-panel'), dir, { recursive: true });
+    const first = stampPanelVersion(dir);
+    assert.match(first, /^0\.1\.0-[0-9a-f]{10}$/);
+    assert.equal(stampPanelVersion(dir), first);
+    fs.appendFileSync(path.join(dir, 'hooks', 'register.tsx'), '\n// changed\n');
+    assert.notEqual(stampPanelVersion(dir), first);
+  });
+});
 
 describe('store', () => {
   test('a question moves from open to answered and records the labels', () => {

@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -191,6 +192,45 @@ function panelNotice(reason) {
   ];
 }
 
+// Gives the copied panel a version made from its own files. Claude Code keeps
+// each version in its own folder, so an update adds a folder and the sessions
+// already running keep drawing from theirs.
+export function stampPanelVersion(pluginDir) {
+  const manifest = path.join(pluginDir, '.claude-plugin', 'plugin.json');
+  const json = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+  const base = String(json.version).split('-')[0];
+  const hash = crypto.createHash('sha256');
+  const walk = (dir) => {
+    for (const name of fs.readdirSync(dir).sort()) {
+      const full = path.join(dir, name);
+      if (full === manifest) continue;
+      if (fs.statSync(full).isDirectory()) walk(full);
+      else hash.update(`${path.relative(pluginDir, full)}\0`).update(fs.readFileSync(full));
+    }
+  };
+  walk(pluginDir);
+  json.version = `${base}-${hash.digest('hex').slice(0, 10)}`;
+  fs.writeFileSync(manifest, `${JSON.stringify(json, null, 2)}\n`);
+  return json.version;
+}
+
+// The claude commands that bring the panel up to date. Removing it first would
+// unload it from every open session, which leaves their panes blank, so an
+// installed panel is only updated.
+export function panelSteps(installed, dir = appDir()) {
+  if (!installed) return [['plugin', 'marketplace', 'add', dir], ['plugin', 'install', 'askito-panel@askito']];
+  return [['plugin', 'marketplace', 'update', 'askito'], ['plugin', 'update', 'askito-panel@askito', '--yes']];
+}
+
+function panelInstalled() {
+  try {
+    const list = JSON.parse(execFileSync('claude', ['plugin', 'list', '--json'], { encoding: 'utf8', timeout: 60000 }));
+    return list.some((entry) => entry.id === 'askito-panel@askito');
+  } catch {
+    return false;
+  }
+}
+
 function installClaudePanel(tool, log, notices) {
   if (!useToolCli(tool)) {
     const reason = isWindows ? 'setup does not run the claude command on Windows.' : 'the claude command was not found on PATH.';
@@ -198,11 +238,10 @@ function installClaudePanel(tool, log, notices) {
     notices.push(...panelNotice(reason));
     return;
   }
-  uninstallClaudePanel(tool, []);
   try {
-    claudeCli(['plugin', 'marketplace', 'add', appDir()]);
-    claudeCli(['plugin', 'install', 'askito-panel@askito']);
-    log.push('Claude panel installed. It shows in Claude Code sessions started from now on.');
+    const version = stampPanelVersion(path.join(appDir(), 'plugins', 'askito-panel'));
+    for (const args of panelSteps(panelInstalled())) claudeCli(args);
+    log.push(`Claude panel ${version} installed. It shows in Claude Code sessions started from now on.`);
   } catch (err) {
     log.push('Claude panel not installed, see the note at the end');
     notices.push(...panelNotice(`claude plugin install failed (${err.message.split('\n')[0]}).`));

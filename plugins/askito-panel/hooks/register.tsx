@@ -351,7 +351,7 @@ async function openItem($: EngineInterface, ref: string) {
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'askito-panel', description: 'Show the askito inbox beside the chat. /askito-panel 42 opens item #42' })
+    await $.command.register({ name: 'askito-panel', description: 'Show the ask++ inbox beside the chat. /askito-panel 42 opens item #42' })
     void $.ui.open({ id: PANE, title: 'ask++' })
     await refresh($)
     $.clock.every(POLL_MS, () => void refresh($))
@@ -365,9 +365,9 @@ export const register: Register = on => {
     const ref = (e.args ?? '').trim()
     if (!ref) return { text: 'ask++ panel opened.' }
     const item = await openItem($, ref)
-    if (item) return { text: `Opened askito ${itemNumber(item)} "${item.title}".` }
+    if (item) return { text: `Opened ask++ ${itemNumber(item)} "${item.title}".` }
     const number = ref.replace(/^#/, '')
-    return { text: `askito #${number} is not waiting for you or with a chat. Run askito open ${number} to see it in the inbox.` }
+    return { text: `ask++ #${number} is not waiting for you or with a chat. Run askito open ${number} to see it in the inbox.` }
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
