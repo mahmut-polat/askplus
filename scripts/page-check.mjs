@@ -112,6 +112,9 @@ async function main() {
     console.log(`opened by the link: ${rows.open} (${rows.openTitle.slice(0, 60)})`);
     console.log(`focused: ${rows.focused}`);
     console.log(`address after opening: ${rows.address}`);
+    // The paths in the open item that are buttons; it lists them and never clicks.
+    const paths = await evaluate("[...document.querySelectorAll('.row.is-open .path-link')].map((el) => el.textContent)");
+    console.log(`path buttons: ${paths.length ? paths.join(' | ') : 'none'}`);
   }
 
   if (values.shot) {
