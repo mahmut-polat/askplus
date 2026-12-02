@@ -318,7 +318,17 @@ function runSummary(run: NonNullable<InboxItem['run']>, t: (key: string) => stri
   return t('runExit').replace('{code}', String(run.exitCode))
 }
 
-async function act($: EngineInterface, id: string, action: 'answer' | 'dismiss' | 'later' | 'close' | 'reopen' | 'run' | 'stop' | 'chat', body: object) {
+// File and folder paths the item names (~/a, /a/b, C:\a), as the inbox page finds them.
+const PATH = /(?<![\w/:.~\\-])(?:~\/[^\s`"'<>|]+|\/(?:[\w.@+-]+\/)+[^\s`"'<>|]*|[A-Za-z]:\\[^\s`"'<>|]+)/g
+const TRAILING = /[.,;:!?)\]}]+$/
+
+export function itemPaths(item: InboxItem): string[] {
+  const text = [item.title, item.body, ...(item.messages ?? []).map(m => m.text)].filter(Boolean).join('\n')
+  const found = [...text.matchAll(PATH)].map(m => m[0].replace(TRAILING, '')).filter(p => p.length > 2)
+  return [...new Set(found)]
+}
+
+async function act($: EngineInterface, id: string, action: 'answer' | 'dismiss' | 'later' | 'close' | 'reopen' | 'run' | 'stop' | 'chat' | 'open', body: object) {
   const link = await connect($)
   const res = link ? await request($, link, `/api/items/${id}/${action}`, body).catch(() => null) : null
   // A 409 means the page answered first; the refresh below shows that.
@@ -439,9 +449,23 @@ export const register: Register = on => {
           onPress={() => void update($, plainText, () => (plain === item.id ? null : item.id))}
         />
       ) : null
+    // One button per path the item names: a click opens the file or folder.
+    const pathButtons = (item: InboxItem) =>
+      itemPaths(item).map(written => (
+        <Button key={`path-${item.id}-${written}`} label={`${t('openFile')}: ${written}`} onPress={() => void act($, item.id, 'open', { path: written })} />
+      ))
     const bodyView = (item: InboxItem) => {
-      if (!item.body) return null
-      if (plain !== item.id) return <Markdown text={item.body} />
+      const paths = pathButtons(item)
+      if (!item.body) return paths.length ? <Box flexDirection="column" gap="xs">{paths}</Box> : null
+      if (plain !== item.id)
+        return paths.length ? (
+          <Box flexDirection="column" gap="xs">
+            <Markdown text={item.body} />
+            {paths}
+          </Box>
+        ) : (
+          <Markdown text={item.body} />
+        )
       const text = [item.title, item.body].join('\n\n')
       return (
         <Input

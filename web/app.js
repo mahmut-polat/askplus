@@ -98,14 +98,45 @@ function applyTheme(choice) {
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
 }
 
-function inlineNodes(text) {
-  const pattern = /(`[^`]+`)|(\*\*[^*]+\*\*)|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s)]+)/g;
+// A file or folder path in item text: ~/a, /a/b (two parts at least) or C:\a.
+// Not inside a URL or a word, so https://x/y and and/or stay plain text.
+const PATH_SOURCE = String.raw`(?<![\w/:.~\\-])(?:~\/[^\s\x60"'<>|]+|\/(?:[\w.@+-]+\/)+[^\s\x60"'<>|]*|[A-Za-z]:\\[^\s\x60"'<>|]+)`;
+// Inside backticks a path may hold spaces: `~/My Files/report.pdf`.
+const WHOLE_PATH = /^(?:~\/|\/[^/\s]+\/|[A-Za-z]:\\)[^"<>|]*$/;
+const TRAILING = /[.,;:!?)\]}]+$/;
+
+// The item's own text names the path, so the server opens it in Finder or Explorer.
+async function openPath(itemId, written) {
+  state.error = null;
+  try {
+    await request('POST', `/api/items/${itemId}/open`, { path: written });
+    live.textContent = t('announceOpened');
+  } catch (err) {
+    state.error = { id: itemId, message: state.sessionLost ? t('errorSession') : err.status === 404 ? t('fileMissing') : t('errorGeneric') };
+    render();
+  }
+}
+
+function pathButton(itemId, written, child) {
+  return h('button', { type: 'button', class: 'path-link', title: t('openFile'), onclick: () => openPath(itemId, written) }, child ?? written);
+}
+
+function inlineNodes(text, itemId) {
+  const pattern = new RegExp(String.raw`(\x60[^\x60]+\x60)|(\*\*[^*]+\*\*)|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s)]+)|(${PATH_SOURCE})`, 'g');
   const nodes = [];
   let last = 0;
   for (const match of text.matchAll(pattern)) {
     if (match.index > last) nodes.push(text.slice(last, match.index));
-    if (match[1]) nodes.push(h('code', {}, match[1].slice(1, -1)));
-    else if (match[2]) nodes.push(h('strong', {}, match[2].slice(2, -2)));
+    if (match[6]) {
+      const written = match[6].replace(TRAILING, '');
+      nodes.push(itemId ? pathButton(itemId, written) : written);
+      last = match.index + written.length;
+      continue;
+    }
+    if (match[1]) {
+      const inner = match[1].slice(1, -1);
+      nodes.push(itemId && WHOLE_PATH.test(inner) ? pathButton(itemId, inner, h('code', {}, inner)) : h('code', {}, inner));
+    } else if (match[2]) nodes.push(h('strong', {}, match[2].slice(2, -2)));
     else {
       const href = match[4] ?? match[5];
       nodes.push(h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, match[3] ?? href));
@@ -125,14 +156,14 @@ function tableCells(line) {
 
 // A GitHub-style pipe table: header row, a |---| rule, then body rows.
 // Narrow containers stack each row into a block with the column name beside each value.
-function table(header, rows) {
+function table(header, rows, itemId) {
   return h(
     'div',
     { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-label': header.join(', ') },
     h(
       'table',
       {},
-      h('thead', {}, h('tr', {}, header.map((cell) => h('th', { scope: 'col' }, inlineNodes(cell))))),
+      h('thead', {}, h('tr', {}, header.map((cell) => h('th', { scope: 'col' }, inlineNodes(cell, itemId))))),
       h(
         'tbody',
         {},
@@ -142,8 +173,8 @@ function table(header, rows) {
             {},
             header.map((label, index) =>
               index === 0
-                ? h('th', { scope: 'row' }, inlineNodes(row[index] ?? ''))
-                : h('td', { 'data-label': label }, inlineNodes(row[index] ?? '')),
+                ? h('th', { scope: 'row' }, inlineNodes(row[index] ?? '', itemId))
+                : h('td', { 'data-label': label }, inlineNodes(row[index] ?? '', itemId)),
             ),
           ),
         ),
@@ -152,7 +183,8 @@ function table(header, rows) {
   );
 }
 
-function markdown(source) {
+// itemId makes the paths in the text open with one click.
+function markdown(source, itemId) {
   const root = h('div', { class: 'body' });
   const lines = source.split('\n');
   let list = null;
@@ -160,7 +192,7 @@ function markdown(source) {
   // Line breaks the writer typed stay line breaks: reports and logs are written line by line.
   const flush = () => {
     if (paragraph.length) {
-      root.append(h('p', {}, paragraph.flatMap((text, index) => (index ? [h('br'), ...inlineNodes(text)] : inlineNodes(text)))));
+      root.append(h('p', {}, paragraph.flatMap((text, index) => (index ? [h('br'), ...inlineNodes(text, itemId)] : inlineNodes(text, itemId)))));
     }
     paragraph = [];
   };
@@ -173,7 +205,7 @@ function markdown(source) {
       const rows = [];
       for (i += 2; i < lines.length && TABLE_ROW.test(lines[i]); i += 1) rows.push(tableCells(lines[i]));
       i -= 1;
-      root.append(table(header, rows));
+      root.append(table(header, rows, itemId));
       continue;
     }
     if (line.startsWith('```')) {
@@ -190,7 +222,7 @@ function markdown(source) {
     if (heading) {
       flush();
       list = null;
-      root.append(h('h3', {}, inlineNodes(heading[1])));
+      root.append(h('h3', {}, inlineNodes(heading[1], itemId)));
     } else if (bullet || numbered) {
       flush();
       const tag = bullet ? 'ul' : 'ol';
@@ -198,7 +230,7 @@ function markdown(source) {
         list = h(tag);
         root.append(list);
       }
-      list.append(h('li', {}, inlineNodes((bullet ?? numbered)[1])));
+      list.append(h('li', {}, inlineNodes((bullet ?? numbered)[1], itemId)));
     } else if (!line.trim()) {
       flush();
       list = null;
@@ -807,7 +839,7 @@ function timeline(item) {
   return h(
     'ol',
     { class: 'thread' },
-    events.map((event) => h('li', {}, h('div', { class: 'thread-who' }, `${stamp(event.at)}, ${event.label}`), event.text ? markdown(event.text) : null)),
+    events.map((event) => h('li', {}, h('div', { class: 'thread-who' }, `${stamp(event.at)}, ${event.label}`), event.text ? markdown(event.text, item.id) : null)),
   );
 }
 
@@ -899,7 +931,7 @@ function renderRow(item, index) {
     ? h(
         'div',
         { class: 'detail', 'data-copy-item': item.id },
-        item.body ? markdown(item.body) : null,
+        item.body ? markdown(item.body, item.id) : null,
         item.script ? scriptView(item) : null,
         chatPlace(item),
         copyButton(item),

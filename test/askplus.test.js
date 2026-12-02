@@ -14,7 +14,7 @@ import { artifactFromHook, isRunnable, openCommand, parseLinkTable } from '../sr
 import { notifyCommand } from '../src/notify.js';
 import { startScript } from '../src/run.js';
 import { panelSteps, stampPanelVersion } from '../src/setup.js';
-import { createApp } from '../src/server.js';
+import { createApp, itemPath } from '../src/server.js';
 import { Store } from '../src/store.js';
 import { findTranscript, wakeCommand, wakePrompt } from '../src/wake.js';
 
@@ -583,6 +583,34 @@ describe('server', () => {
   const agent = { Authorization: `Bearer ${tokens.agent}` };
   const human = () => ({ Cookie: `askplus_ui=${tokens.ui}`, Origin: `http://127.0.0.1:${port}` });
   const create = async (body) => (await call('POST', '/api/items', { headers: agent, body })).json().item;
+
+  // The owner, 2 Dec 2026: #874 named a report folder and nothing on the page opened it.
+  test('a path the item names opens with one click; other paths do not', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'askplus-open-'));
+    const script = path.join(dir, 'run.sh');
+    fs.writeFileSync(script, 'echo hi\n');
+    const item = await create({ kind: 'task', title: 'Report', body: `Screenshots: ${dir} (19 files). Script ${script}.`, project: 'p', chat: 'c' });
+    opened.length = 0;
+    const open = (written, headers = human()) => call('POST', `/api/items/${item.id}/open`, { headers, body: { path: written } });
+    assert.equal((await open(dir)).status, 200);
+    assert.deepEqual(opened.at(-1), [dir, false]);
+    // A script is shown in its folder, never run.
+    assert.equal((await open(script)).status, 200);
+    assert.deepEqual(opened.at(-1), [script, true]);
+    assert.equal((await open('/etc/hosts')).status, 400);
+    assert.equal((await open(`${dir}/gone`)).status, 400);
+    assert.equal((await open(dir, agent)).status, 403);
+    fs.rmSync(dir, { recursive: true });
+    assert.equal((await open(dir)).status, 404);
+    assert.equal(opened.length, 2);
+    opened.length = 0;
+  });
+
+  test('a ~ path in an item opens under the home folder', async () => {
+    const item = await create({ kind: 'task', title: 'Home', body: 'See ~/ for it.', project: 'p', chat: 'c' });
+    assert.throws(() => itemPath(item, '/nope'), /does not name/);
+    assert.equal(path.resolve(itemPath(item, '~/')), os.homedir());
+  });
 
   test('an unknown Host header is refused, which blocks DNS rebinding', async () => {
     const res = await call('GET', '/api/health', { headers: { Host: 'evil.example' } });

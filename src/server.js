@@ -88,6 +88,19 @@ function launchFile(file, reveal) {
   execFile(command, args, () => {});
 }
 
+// A path written in an item, as the reader clicked it: ~ expanded, absolute only.
+export function itemPath(item, written) {
+  if (typeof written !== 'string' || !written.trim()) throw new HttpError(400, 'invalid_request', 'path is required');
+  const text = [item.title, item.body, ...(item.messages ?? []).map((m) => m.text)].filter(Boolean).join('\n');
+  // Only what the item itself names opens, so the page cannot be used to open anything else.
+  if (!text.includes(written)) throw new HttpError(400, 'not_in_item', 'this item does not name that path');
+  const home = os.homedir();
+  const full = written === '~' || written.startsWith('~/') ? path.join(home, written.slice(1)) : written;
+  if (!path.isAbsolute(full)) throw new HttpError(400, 'invalid_request', 'path must be absolute');
+  if (!fs.existsSync(full)) throw new HttpError(404, 'file_missing', 'the file is no longer there');
+  return path.normalize(full);
+}
+
 function continueChat(item) {
   if (process.env.ASKPLUS_WAKE === 'off') return null;
   return startChat(item, { logDir: filePath('logs') });
@@ -444,6 +457,16 @@ export function createApp({
           const item = store.get(id);
           if (!item.chatLink) throw new HttpError(400, 'no_chat_link', 'this item has no chat link');
           openFile(item.chatLink, false);
+          return item;
+        },
+      ],
+      // A file or folder path written in the item's text, opened with one click.
+      open: [
+        'human',
+        () => {
+          const item = store.get(id);
+          const file = itemPath(item, body.path);
+          openFile(file, isRunnable(file));
           return item;
         },
       ],

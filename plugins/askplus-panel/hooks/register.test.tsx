@@ -135,6 +135,22 @@ test('approving posts the answer as the browser would', async ($, on) => {
   await ui.unmount()
 })
 
+// The owner, 2 Dec 2026: an agent wrote a report folder in #874 and nothing opened it.
+test('a path the item names opens with one press', async ($, on) => {
+  const report = { ...ITEM, body: 'Screenshots: ~/kanit/run-1/e2e (19 files).', messages: [{ from: 'agent', kind: 'progress', text: 'Log in /tmp/run/log.txt, see https://x.example/a/b.', at: ASKED.toISOString() }] }
+  const sent = await start($, on, { items: [report] })
+  const ui = await $.ui.mount(PANE)
+  await ui.press({ key: 'toggle-abc123' })
+  for (let i = 0; i < 100; i += 1) await Promise.resolve()
+  expect(await ui.find({ key: 'path-abc123-https://x.example/a/b' })).toBeUndefined()
+  expect(await ui.find({ key: 'path-abc123-/tmp/run/log.txt' })).toBeDefined()
+  await ui.press({ key: 'path-abc123-~/kanit/run-1/e2e' })
+  for (let i = 0; i < 100; i += 1) await Promise.resolve()
+  expect(sent.at(-1)?.url).toBe('http://127.0.0.1:4517/api/items/abc123/open')
+  expect(JSON.parse(sent.at(-1)?.init?.body ?? '{}')).toEqual({ path: '~/kanit/run-1/e2e' })
+  await ui.unmount()
+})
+
 test('an approval shows its own button words, green for yes and red for no', async ($, on) => {
   await start($, on, { items: [{ ...ITEM, yes: 'Yes, run it', no: 'No, wait' }] })
   const ui = await $.ui.mount(PANE)
