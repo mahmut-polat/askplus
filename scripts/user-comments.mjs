@@ -13,7 +13,7 @@ const flag = (name, fallback) => {
 const project = flag('--project', null);
 const sinceHours = Number(flag('--since', '48'));
 const statuses = flag('--status', null) ? [flag('--status')] : ['open', 'answered', 'done', 'dismissed'];
-const bin = path.join(os.homedir(), '.askito', 'bin', 'askito');
+const bin = path.join(os.homedir(), '.askplus', 'bin', 'askplus');
 const cutoff = Date.now() - sinceHours * 3600 * 1000;
 
 const rows = [];

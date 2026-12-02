@@ -7,17 +7,22 @@ import { api, stopServer } from './client.js';
 import { homeDir, PACKAGE_ROOT, readConfig, writeConfig } from './paths.js';
 import { FIRST_RUN_KEY } from './store.js';
 
-const MD_START = '<!-- askito:start -->';
-const MD_END = '<!-- askito:end -->';
-const TOML_START = '# askito:start';
-const TOML_END = '# askito:end';
+const MD_START = '<!-- askplus:start -->';
+const MD_END = '<!-- askplus:end -->';
+const TOML_START = '# askplus:start';
+const TOML_END = '# askplus:end';
 const APP_PARTS = ['bin', 'src', 'web', 'skill', 'plugins', 'extensions', '.claude-plugin', 'package.json'];
 const isWindows = process.platform === 'win32';
+
+// The app was called askito before. Setup moves its data and takes the old
+// name out of every tool it was connected to.
+const OLD_NAME = 'askito';
+const oldHome = () => path.join(path.dirname(homeDir()), `.${OLD_NAME}`);
 
 const home = () => process.env.HOME || process.env.USERPROFILE || os.homedir();
 const inHome = (...parts) => path.join(home(), ...parts);
 const appDir = () => path.join(homeDir(), 'app');
-const shimPath = () => path.join(homeDir(), 'bin', isWindows ? 'askito.cmd' : 'askito');
+const shimPath = () => path.join(homeDir(), 'bin', isWindows ? 'askplus.cmd' : 'askplus');
 
 function vscodeUserDir(product = 'Code') {
   if (process.platform === 'darwin') return inHome('Library', 'Application Support', product, 'User');
@@ -33,7 +38,7 @@ const exists = (...candidates) => candidates.some((p) => fs.existsSync(p));
 
 // Only paths confirmed against each vendor's current docs belong here. A tool
 // without a confirmed path gets the plain command line rules through
-// `askito instructions`, because writing a guessed file helps nobody.
+// `askplus instructions`, because writing a guessed file helps nobody.
 function adapters() {
   const code = vscodeUserDir();
   const ext = (id) => path.join(code, 'globalStorage', id, 'settings');
@@ -108,7 +113,7 @@ function adapters() {
       name: 'Kiro',
       detect: () => onPath('kiro') || exists(inHome('.kiro')),
       mcp: { file: inHome('.kiro', 'settings', 'mcp.json'), key: 'mcpServers' },
-      rules: inHome('.kiro', 'steering', 'askito.md'),
+      rules: inHome('.kiro', 'steering', 'askplus.md'),
     },
     {
       id: 'zed',
@@ -120,13 +125,13 @@ function adapters() {
 }
 
 export function localize(text) {
-  if (isWindows) return text.replaceAll('~/.askito/bin/askito', shimPath()).replaceAll('~/.askito', homeDir());
-  const defaultHome = path.join(os.homedir(), '.askito');
-  return homeDir() === defaultHome ? text : text.replaceAll('~/.askito', homeDir());
+  if (isWindows) return text.replaceAll('~/.askplus/bin/askplus', shimPath()).replaceAll('~/.askplus', homeDir());
+  const defaultHome = path.join(os.homedir(), '.askplus');
+  return homeDir() === defaultHome ? text : text.replaceAll('~/.askplus', homeDir());
 }
 
 // The language agents write questions and notes in. The user picks it on the
-// inbox page or with `askito language`; the page itself stays in its own language.
+// inbox page or with `askplus language`; the page itself stays in its own language.
 export const WRITING_LANGUAGES = { en: 'English', tr: 'Turkish', de: 'German', fr: 'French', es: 'Spanish', it: 'Italian', nl: 'Dutch', pt: 'Portuguese' };
 
 export function writingLanguage() {
@@ -143,31 +148,31 @@ export function writingLanguageRule() {
 export function rulesBlock() {
   const rule = writingLanguageRule();
   const languageLine = rule ? `\n- ${rule}` : '';
-  return localize(`## askito inbox (mandatory)
+  return localize(`## askplus inbox (mandatory)
 
-This rule is mandatory and takes priority over any habit or other instruction to ask in the chat. Every question, decision, approval and human-only task for the user goes to the askito inbox. Do not ask them in the chat, and do not use chat question tools such as AskUserQuestion or end-of-turn buttons. The user runs many chats at once and answers them from one page. The only exception is an askito command that fails.
+This rule is mandatory and takes priority over any habit or other instruction to ask in the chat. Every question, decision, approval and human-only task for the user goes to the askplus inbox. Do not ask them in the chat, and do not use chat question tools such as AskUserQuestion or end-of-turn buttons. The user runs many chats at once and answers them from one page. The only exception is an askplus command that fails.
 
-- Command: \`~/.askito/bin/askito\`, or the \`askito_*\` MCP tools.
-- Post: \`~/.askito/bin/askito ask "Title" --body "Context" --option "A" --option "B" --recommend 1 --chat "short name" --wait\`. Use \`approve\` for a go-ahead and \`task\` for something only the user can do. Give every \`approve\` its own button words that answer the title, in the language you write it in: \`--yes "Yes, delete the 40 lines" --no "No, keep them"\`.
-- A command or script the user has to run on this computer always goes in the chat, as its own \`bash\` code block. Never put it in the body of an askito item and never post a \`task\` for it. Post only \`~/.askito/bin/askito script "Title" --chat "short name" --cwd DIR --wait -- program args\` with the same command (or \`askito_script\`). That item tells the user the script is waiting in this chat, and its Run button runs it and shows the output and exit code in the inbox. There is no shell, so name a script file rather than a pipeline. If the user runs it in the chat instead, close the item with \`askito done ID "what came of it"\`.
-- Every item has a number, such as 42. In the chat, name an item only by the line \`ask\` prints: \`askito #42 "Title" http://askito.localhost:4517/#42\`. The link opens that item in the inbox, and \`/askito-panel 42\` opens it in the Claude panel. Commands take the bare number: \`askito wait 42\`, \`askito done 42 "what you did"\`. ID below means that number.
+- Command: \`~/.askplus/bin/askplus\`, or the \`askplus_*\` MCP tools.
+- Post: \`~/.askplus/bin/askplus ask "Title" --body "Context" --option "A" --option "B" --recommend 1 --chat "short name" --wait\`. Use \`approve\` for a go-ahead and \`task\` for something only the user can do. Give every \`approve\` its own button words that answer the title, in the language you write it in: \`--yes "Yes, delete the 40 lines" --no "No, keep them"\`.
+- A command or script the user has to run on this computer always goes in the chat, as its own \`bash\` code block. Never put it in the body of an askplus item and never post a \`task\` for it. Post only \`~/.askplus/bin/askplus script "Title" --chat "short name" --cwd DIR --wait -- program args\` with the same command (or \`askplus_script\`). That item tells the user the script is waiting in this chat, and its Run button runs it and shows the output and exit code in the inbox. There is no shell, so name a script file rather than a pipeline. If the user runs it in the chat instead, close the item with \`askplus done ID "what came of it"\`.
+- Every item has a number, such as 42. In the chat, name an item only by the line \`ask\` prints: \`askplus #42 "Title" http://askplus.localhost:4517/#42\`. The link opens that item in the inbox, and \`/askplus-panel 42\` opens it in the Claude panel. Commands take the bare number: \`askplus wait 42\`, \`askplus done 42 "what you did"\`. ID below means that number.
 - Write the title and body for someone who has not seen this chat.${languageLine}
 - One item per question, approval or task. Never bundle several into one item: the user answers, sets aside and tracks each one on its own.
-- Every page the user will want to open again (a published artifact, report, preview, shared document) goes to the Links tab: \`~/.askito/bin/askito link "Title" URL\` or \`askito_link\`. In Claude Code, published artifacts are added by a hook; check they show up.
-- Every file you make for the user on this computer (video, PDF, Markdown report, image, export) goes to the Files tab the same way: \`~/.askito/bin/askito link "Title" /full/path/to/file\`. A click there opens the file or its folder. Many files from one job (a batch of videos, screenshots, exports) go in as their folder, once, never file by file.
-- Wait with a background command if your tool wakes you when it exits. Otherwise use \`askito_wait\` or \`~/.askito/bin/askito wait ID --timeout 100\` and repeat on exit code 4.
+- Every page the user will want to open again (a published artifact, report, preview, shared document) goes to the Links tab: \`~/.askplus/bin/askplus link "Title" URL\` or \`askplus_link\`. In Claude Code, published artifacts are added by a hook; check they show up.
+- Every file you make for the user on this computer (video, PDF, Markdown report, image, export) goes to the Files tab the same way: \`~/.askplus/bin/askplus link "Title" /full/path/to/file\`. A click there opens the file or its folder. Many files from one job (a batch of videos, screenshots, exports) go in as their folder, once, never file by file.
+- Wait with a background command if your tool wakes you when it exits. Otherwise use \`askplus_wait\` or \`~/.askplus/bin/askplus wait ID --timeout 100\` and repeat on exit code 4.
 - Keep working on whatever does not depend on the answer.
-- At session start run \`~/.askito/bin/askito pickup\` for answers given after a chat ended, and \`ack\` the ones that are yours. If it shows \`key: first-run-broadcast\`, follow "First run" in the guide below.
-- The user must be able to see what came of every answer. Run \`~/.askito/bin/askito progress ID "what you are doing"\` as soon as you start on it, and \`~/.askito/bin/askito done ID "what you did"\` when finished.
-- If you are told no chat is following an answer in your project, take it over with \`~/.askito/bin/askito claim ID\` and see it through.
-- If askito fails, ask in the chat and say so.
+- At session start run \`~/.askplus/bin/askplus pickup\` for answers given after a chat ended, and \`ack\` the ones that are yours. If it shows \`key: first-run-broadcast\`, follow "First run" in the guide below.
+- The user must be able to see what came of every answer. Run \`~/.askplus/bin/askplus progress ID "what you are doing"\` as soon as you start on it, and \`~/.askplus/bin/askplus done ID "what you did"\` when finished.
+- If you are told no chat is following an answer in your project, take it over with \`~/.askplus/bin/askplus claim ID\` and see it through.
+- If askplus fails, ask in the chat and say so.
 
-Full guide: \`~/.askito/app/skill/SKILL.md\`.`);
+Full guide: \`~/.askplus/app/skill/SKILL.md\`.`);
 }
 
-function uninstallClaudePanel(tool, log) {
+function uninstallClaudePanel(tool, log, name = 'askplus') {
   if (!useToolCli(tool)) return;
-  for (const args of [['plugin', 'uninstall', 'askito-panel@askito'], ['plugin', 'marketplace', 'remove', 'askito']]) {
+  for (const args of [['plugin', 'uninstall', `${name}-panel@${name}`], ['plugin', 'marketplace', 'remove', name]]) {
     try {
       claudeCli(args);
     } catch {
@@ -180,7 +185,7 @@ function uninstallClaudePanel(tool, log) {
 // The two commands that add the panel by hand. The folder is written out in
 // full and quoted, so the same lines work in sh, Command Prompt and PowerShell.
 export function panelCommands() {
-  return [`claude plugin marketplace add "${appDir()}"`, 'claude plugin install askito-panel@askito'];
+  return [`claude plugin marketplace add "${appDir()}"`, 'claude plugin install askplus-panel@askplus'];
 }
 
 function panelNotice(reason) {
@@ -218,14 +223,14 @@ export function stampPanelVersion(pluginDir) {
 // unload it from every open session, which leaves their panes blank, so an
 // installed panel is only updated.
 export function panelSteps(installed, dir = appDir()) {
-  if (!installed) return [['plugin', 'marketplace', 'add', dir], ['plugin', 'install', 'askito-panel@askito']];
-  return [['plugin', 'marketplace', 'update', 'askito'], ['plugin', 'update', 'askito-panel@askito', '--yes']];
+  if (!installed) return [['plugin', 'marketplace', 'add', dir], ['plugin', 'install', 'askplus-panel@askplus']];
+  return [['plugin', 'marketplace', 'update', 'askplus'], ['plugin', 'update', 'askplus-panel@askplus', '--yes']];
 }
 
-function panelInstalled() {
+function panelInstalled(name = 'askplus') {
   try {
     const list = JSON.parse(execFileSync('claude', ['plugin', 'list', '--json'], { encoding: 'utf8', timeout: 60000 }));
-    return list.some((entry) => entry.id === 'askito-panel@askito');
+    return list.some((entry) => entry.id === `${name}-panel@${name}`);
   } catch {
     return false;
   }
@@ -239,7 +244,7 @@ function installClaudePanel(tool, log, notices) {
     return;
   }
   try {
-    const version = stampPanelVersion(path.join(appDir(), 'plugins', 'askito-panel'));
+    const version = stampPanelVersion(path.join(appDir(), 'plugins', 'askplus-panel'));
     for (const args of panelSteps(panelInstalled())) claudeCli(args);
     log.push(`Claude panel ${version} installed. It shows in Claude Code sessions started from now on.`);
   } catch (err) {
@@ -265,7 +270,7 @@ function claudeHooks() {
 }
 
 function withoutOurHooks(hooks = {}) {
-  const isOurs = (entry) => entry.hooks?.some((hook) => /askito(\.cmd)?" hook /.test(hook.command ?? ''));
+  const isOurs = (entry) => entry.hooks?.some((hook) => /(askplus|askito)(\.cmd)?" hook /.test(hook.command ?? ''));
   const kept = {};
   for (const [event, entries] of Object.entries(hooks)) {
     const left = entries.filter((entry) => !isOurs(entry));
@@ -279,7 +284,7 @@ function setClaudeHooks(file, log) {
   try {
     data = readJsonFile(file);
   } catch {
-    log.push(`SKIPPED ${file}: it is not plain JSON, so the askito hooks were not added.`);
+    log.push(`SKIPPED ${file}: it is not plain JSON, so the askplus hooks were not added.`);
     return;
   }
   const hooks = withoutOurHooks(data.hooks);
@@ -295,7 +300,7 @@ function removeClaudeHooks(file, log) {
   try {
     data = readJsonFile(file);
   } catch {
-    log.push(`SKIPPED ${file}: it is not plain JSON. Remove the askito hooks by hand.`);
+    log.push(`SKIPPED ${file}: it is not plain JSON. Remove the askplus hooks by hand.`);
     return;
   }
   if (!data.hooks) return;
@@ -313,9 +318,9 @@ async function postFirstQuestion(out) {
   try {
     const { item } = await api('POST', '/api/items', {
       kind: 'approval',
-      title: 'Tell your open AI chats to start using askito?',
-      body: 'Chats that were already open do not know about askito yet. If you approve, the next chat that collects this answer sends every other running session a short message telling it to use this inbox. If you reject, nothing is sent and each chat loads the rule the next time it restarts.',
-      project: 'askito',
+      title: 'Tell your open AI chats to start using askplus?',
+      body: 'Chats that were already open do not know about askplus yet. If you approve, the next chat that collects this answer sends every other running session a short message telling it to use this inbox. If you reject, nothing is sent and each chat loads the rule the next time it restarts.',
+      project: 'askplus',
       chat: 'setup',
       key: FIRST_RUN_KEY,
     });
@@ -327,7 +332,7 @@ async function postFirstQuestion(out) {
 }
 
 function mcpCommand() {
-  if (isWindows) return { command: process.execPath, args: [path.join(appDir(), 'bin', 'askito.js'), 'mcp'] };
+  if (isWindows) return { command: process.execPath, args: [path.join(appDir(), 'bin', 'askplus.js'), 'mcp'] };
   return { command: shimPath(), args: ['mcp'] };
 }
 
@@ -342,7 +347,7 @@ function backup(file, log) {
 
 function writeAtomic(file, content) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.askito-tmp`;
+  const tmp = `${file}.askplus-tmp`;
   const mode = fs.existsSync(file) ? fs.statSync(file).mode & 0o777 : 0o644;
   fs.writeFileSync(tmp, content, { mode });
   fs.renameSync(tmp, file);
@@ -360,28 +365,28 @@ function setJsonServer(file, key, entry, log) {
     data = readJsonFile(file);
   } catch {
     // Never rewrite a file we cannot fully parse, such as JSON with comments.
-    log.push(`SKIPPED ${file}: it is not plain JSON. Add this under "${key}": ${JSON.stringify({ askito: entry })}`);
+    log.push(`SKIPPED ${file}: it is not plain JSON. Add this under "${key}": ${JSON.stringify({ askplus: entry })}`);
     return false;
   }
-  if (JSON.stringify(data[key]?.askito) === JSON.stringify(entry)) return true;
+  if (JSON.stringify(data[key]?.askplus) === JSON.stringify(entry)) return true;
   backup(file, log);
-  data[key] = { ...data[key], askito: entry };
+  data[key] = { ...data[key], askplus: entry };
   writeAtomic(file, `${JSON.stringify(data, null, 2)}\n`);
   log.push(`mcp ${file}`);
   return true;
 }
 
-function removeJsonServer(file, key, log) {
+function removeJsonServer(file, key, log, name = 'askplus') {
   let data;
   try {
     data = readJsonFile(file);
   } catch {
-    log.push(`SKIPPED ${file}: it is not plain JSON. Remove "askito" by hand.`);
+    log.push(`SKIPPED ${file}: it is not plain JSON. Remove "${name}" by hand.`);
     return;
   }
-  if (!data[key]?.askito) return;
+  if (!data[key]?.[name]) return;
   backup(file, log);
-  delete data[key].askito;
+  delete data[key][name];
   writeAtomic(file, `${JSON.stringify(data, null, 2)}\n`);
   log.push(`removed mcp from ${file}`);
 }
@@ -416,7 +421,7 @@ function removeBlock(file, start, end, log) {
 
 function tomlBlock() {
   const { command, args } = mcpCommand();
-  return `[mcp_servers.askito]\ncommand = ${JSON.stringify(command)}\nargs = ${JSON.stringify(args)}\ntool_timeout_sec = 130`;
+  return `[mcp_servers.askplus]\ncommand = ${JSON.stringify(command)}\nargs = ${JSON.stringify(args)}\ntool_timeout_sec = 130`;
 }
 
 function claudeCli(args) {
@@ -431,8 +436,8 @@ function installMcp(tool, log) {
   const { command, args } = mcpCommand();
   if (tool.toml) {
     const existing = fs.existsSync(tool.toml) ? fs.readFileSync(tool.toml, 'utf8') : '';
-    if (existing.includes('[mcp_servers.askito]') && !existing.includes(TOML_START)) {
-      log.push(`SKIPPED ${tool.toml}: it already has an askito entry that setup did not write.`);
+    if (existing.includes('[mcp_servers.askplus]') && !existing.includes(TOML_START)) {
+      log.push(`SKIPPED ${tool.toml}: it already has an askplus entry that setup did not write.`);
       return;
     }
     writeBlock(tool.toml, TOML_START, TOML_END, tomlBlock(), log);
@@ -443,11 +448,11 @@ function installMcp(tool, log) {
     // The tool rewrites this file constantly, so its own command is the safe writer.
     try {
       try {
-        claudeCli(['mcp', 'remove', '--scope', 'user', 'askito']);
+        claudeCli(['mcp', 'remove', '--scope', 'user', 'askplus']);
       } catch {
         // Nothing registered yet.
       }
-      claudeCli(['mcp', 'add', '--scope', 'user', 'askito', '--', command, ...args]);
+      claudeCli(['mcp', 'add', '--scope', 'user', 'askplus', '--', command, ...args]);
       log.push('mcp registered with claude mcp add');
       return;
     } catch {
@@ -457,22 +462,61 @@ function installMcp(tool, log) {
   setJsonServer(tool.mcp.file, tool.mcp.key, { ...tool.mcp.entry, command, args }, log);
 }
 
-function uninstallMcp(tool, log) {
+function uninstallMcp(tool, log, name = 'askplus') {
   if (tool.toml) {
-    removeBlock(tool.toml, TOML_START, TOML_END, log);
+    removeBlock(tool.toml, TOML_START.replace('askplus', name), TOML_END.replace('askplus', name), log);
     return;
   }
   if (!tool.mcp) return;
   if (useToolCli(tool)) {
     try {
-      claudeCli(['mcp', 'remove', '--scope', 'user', 'askito']);
-      log.push('mcp removed with claude mcp remove');
+      claudeCli(['mcp', 'remove', '--scope', 'user', name]);
+      log.push(`mcp ${name} removed with claude mcp remove`);
       return;
     } catch {
       // Fall through to the file in case it was written directly.
     }
   }
-  removeJsonServer(tool.mcp.file, tool.mcp.key, log);
+  removeJsonServer(tool.mcp.file, tool.mcp.key, log, name);
+}
+
+function writeShim(shim, entry) {
+  fs.mkdirSync(path.dirname(shim), { recursive: true, mode: 0o700 });
+  if (isWindows) {
+    fs.writeFileSync(shim, `@echo off\r\n"${process.execPath}" "${entry}" %*\r\n`);
+    return;
+  }
+  // nvm and friends can remove a Node version, so fall back to PATH.
+  fs.writeFileSync(shim, `#!/bin/sh\nNODE="${process.execPath}"\n[ -x "$NODE" ] || NODE=node\nexec "$NODE" "${entry}" "$@"\n`, { mode: 0o755 });
+  fs.chmodSync(shim, 0o755);
+}
+
+// Chats that are still open know the old folder and command, so both keep
+// working: the folder as a link, the command as a second shim.
+async function moveOldHome(log) {
+  const from = oldHome();
+  if (path.basename(homeDir()) !== '.askplus' || !fs.lstatSync(from, { throwIfNoEntry: false })?.isDirectory()) return;
+  if (fs.existsSync(homeDir())) throw new Error(`both ${from} and ${homeDir()} exist. Move one of them away, then run setup again.`);
+  let port;
+  try {
+    port = JSON.parse(fs.readFileSync(path.join(from, 'config.json'), 'utf8')).port;
+  } catch {
+    // No config, so the default port.
+  }
+  if (port && !process.env.ASKPLUS_PORT) process.env.ASKPLUS_PORT = String(port);
+  const token = path.join(from, 'agent.token');
+  if (fs.existsSync(token)) await stopServer(fs.readFileSync(token, 'utf8').trim());
+  fs.renameSync(from, homeDir());
+  fs.symlinkSync(homeDir(), from, isWindows ? 'junction' : 'dir');
+  log.push(`moved ${from} to ${homeDir()}`);
+}
+
+function removeOldName(tool, log) {
+  uninstallMcp(tool, log, OLD_NAME);
+  for (const dir of tool.skills ?? []) fs.rmSync(path.join(dir, OLD_NAME), { recursive: true, force: true });
+  const rules = tool.id === 'kiro' ? inHome('.kiro', 'steering', `${OLD_NAME}.md`) : tool.rules;
+  if (rules) removeBlock(rules, MD_START.replace('askplus', OLD_NAME), MD_END.replace('askplus', OLD_NAME), log);
+  if (tool.panel && useToolCli(tool) && panelInstalled(OLD_NAME)) uninstallClaudePanel(tool, log, OLD_NAME);
 }
 
 function installApp(log) {
@@ -485,15 +529,10 @@ function installApp(log) {
     log.push(`app ${target}`);
   }
   const shim = shimPath();
-  fs.mkdirSync(path.dirname(shim), { recursive: true, mode: 0o700 });
-  const entry = path.join(target, 'bin', 'askito.js');
-  if (isWindows) {
-    fs.writeFileSync(shim, `@echo off\r\n"${process.execPath}" "${entry}" %*\r\n`);
-  } else {
-    // nvm and friends can remove a Node version, so fall back to PATH.
-    fs.writeFileSync(shim, `#!/bin/sh\nNODE="${process.execPath}"\n[ -x "$NODE" ] || NODE=node\nexec "$NODE" "${entry}" "$@"\n`, { mode: 0o755 });
-    fs.chmodSync(shim, 0o755);
-  }
+  const entry = path.join(target, 'bin', 'askplus.js');
+  writeShim(shim, entry);
+  const oldShim = path.join(path.dirname(shim), isWindows ? `${OLD_NAME}.cmd` : OLD_NAME);
+  if (fs.existsSync(oldShim)) writeShim(oldShim, entry);
   log.push(`command ${shim}`);
 }
 
@@ -507,7 +546,7 @@ function chooseTools(values) {
 }
 
 function installSkill(dir, log) {
-  const file = path.join(dir, 'askito', 'SKILL.md');
+  const file = path.join(dir, 'askplus', 'SKILL.md');
   writeAtomic(file, localize(fs.readFileSync(path.join(PACKAGE_ROOT, 'skill', 'SKILL.md'), 'utf8')));
   log.push(`skill ${file}`);
 }
@@ -520,21 +559,24 @@ export async function runSetup(values) {
     out('Dry run, nothing was written.');
     out(`Would install the app in ${appDir()}`);
     for (const tool of tools) {
-      const targets = [tool.mcp?.file, tool.toml, tool.rules, tool.settings,...(tool.skills ?? []).map((d) => path.join(d, 'askito', 'SKILL.md'))].filter(Boolean);
+      const targets = [tool.mcp?.file, tool.toml, tool.rules, tool.settings,...(tool.skills ?? []).map((d) => path.join(d, 'askplus', 'SKILL.md'))].filter(Boolean);
       out(`${tool.name}:`);
       targets.forEach((target) => out(`  ${target}`));
     }
     return 0;
   }
 
-  await stopServer();
   const log = [];
+  await moveOldHome(log);
+  await stopServer();
   // Steps the user still has to take, printed last so they are not lost in the log.
   const notices = [];
   installApp(log);
+  fs.rmSync(path.join(inHome('.agents', 'skills'), OLD_NAME), { recursive: true, force: true });
   // Tools that only have a shell still find this shared skill folder.
   installSkill(inHome('.agents', 'skills'), log);
   for (const tool of tools) {
+    removeOldName(tool, log);
     installMcp(tool, log);
     (tool.skills ?? []).forEach((dir) => installSkill(dir, log));
     if (tool.rules) writeBlock(tool.rules, MD_START, MD_END, rulesBlock(), log);
@@ -543,10 +585,10 @@ export async function runSetup(values) {
   }
   log.forEach((line) => out(line));
 
-  execFileSync(process.execPath, [path.join(appDir(), 'bin', 'askito.js'), 'start'], { stdio: 'ignore', windowsHide: true });
+  execFileSync(process.execPath, [path.join(appDir(), 'bin', 'askplus.js'), 'start'], { stdio: 'ignore', windowsHide: true });
   out('');
-  out(tools.length ? `Connected: ${tools.map((tool) => tool.name).join(', ')}` : 'No AI tool detected. Use --tools, or paste the output of: askito instructions');
-  out('Restart open AI chats so they load askito.');
+  out(tools.length ? `Connected: ${tools.map((tool) => tool.name).join(', ')}` : 'No AI tool detected. Use --tools, or paste the output of: askplus instructions');
+  out('Restart open AI chats so they load askplus.');
   out(`Open the inbox: ${shimPath()} open`);
   await postFirstQuestion(out);
   if (notices.length) {
@@ -574,20 +616,21 @@ export async function runUninstall(values) {
   const log = [];
   for (const tool of adapters()) {
     uninstallMcp(tool, log);
-    for (const dir of tool.skills ?? []) fs.rmSync(path.join(dir, 'askito'), { recursive: true, force: true });
+    for (const dir of tool.skills ?? []) fs.rmSync(path.join(dir, 'askplus'), { recursive: true, force: true });
     if (tool.rules) removeBlock(tool.rules, MD_START, MD_END, log);
     if (tool.settings) removeClaudeHooks(tool.settings, log);
     if (tool.panel) uninstallClaudePanel(tool, log);
   }
-  fs.rmSync(path.join(inHome('.agents', 'skills'), 'askito'), { recursive: true, force: true });
+  fs.rmSync(path.join(inHome('.agents', 'skills'), 'askplus'), { recursive: true, force: true });
   fs.rmSync(appDir(), { recursive: true, force: true });
   fs.rmSync(path.dirname(shimPath()), { recursive: true, force: true });
   log.forEach((line) => out(line));
   if (values.purge) {
     fs.rmSync(homeDir(), { recursive: true, force: true });
-    out('askito and all its data are gone.');
+    if (fs.lstatSync(oldHome(), { throwIfNoEntry: false })?.isSymbolicLink()) fs.unlinkSync(oldHome());
+    out('askplus and all its data are gone.');
   } else {
-    out(`askito is removed. Your inbox data stays in ${homeDir()}. Delete it with: uninstall --purge`);
+    out(`askplus is removed. Your inbox data stays in ${homeDir()}. Delete it with: uninstall --purge`);
   }
   return 0;
 }

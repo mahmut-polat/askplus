@@ -18,22 +18,22 @@ import { parseArgs } from 'node:util';
 const { values } = parseArgs({ options: { shot: { type: 'string' }, dark: { type: 'boolean' }, width: { type: 'string', default: '1280' }, item: { type: 'string' }, tabs: { type: 'boolean' }, live: { type: 'boolean' } } });
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const work = fs.mkdtempSync(path.join(os.tmpdir(), 'askito-page-'));
+const work = fs.mkdtempSync(path.join(os.tmpdir(), 'askplus-page-'));
 const port = 46000 + Math.floor(Math.random() * 2000);
 const debugPort = 48000 + Math.floor(Math.random() * 2000);
-const env = { ...process.env, ASKITO_HOME: path.join(work, 'home'), ASKITO_PORT: String(port), ASKITO_NO_NOTIFY: '1' };
-const askito = (...args) => execFileSync(process.execPath, [path.join(root, 'bin', 'askito.js'), ...args], { env, encoding: 'utf8' }).trim();
+const env = { ...process.env, ASKPLUS_HOME: path.join(work, 'home'), ASKPLUS_PORT: String(port), ASKPLUS_NO_NOTIFY: '1' };
+const askplus = (...args) => execFileSync(process.execPath, [path.join(root, 'bin', 'askplus.js'), ...args], { env, encoding: 'utf8' }).trim();
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 let browser;
 async function main() {
   // --live checks the inbox already running on this computer, with its real items; it only reads.
-  const live = (...args) => execFileSync(path.join(os.homedir(), '.askito', 'bin', 'askito'), args, { encoding: 'utf8' }).trim();
-  if (!values.live) askito('start');
+  const live = (...args) => execFileSync(path.join(os.homedir(), '.askplus', 'bin', 'askplus'), args, { encoding: 'utf8' }).trim();
+  if (!values.live) askplus('start');
   if (values.item && !values.live) {
-    for (const title of ['First question', 'Second question', 'Third question']) askito('ask', title, '--project', 'demo');
+    for (const title of ['First question', 'Second question', 'Third question']) askplus('ask', title, '--project', 'demo');
   }
-  const url = (values.live ? live : askito)('open', ...(values.item ? [values.item] : []), '--url');
+  const url = (values.live ? live : askplus)('open', ...(values.item ? [values.item] : []), '--url');
   browser = spawn(chrome, ['--headless=new', '--disable-gpu', '--no-first-run', '--lang=tr-TR', `--user-data-dir=${path.join(work, 'chrome')}`, `--remote-debugging-port=${debugPort}`, `--window-size=${values.width},900`, 'about:blank'], { stdio: 'ignore' });
 
   let target;
@@ -130,7 +130,7 @@ try {
 } finally {
   browser?.kill();
   try {
-    askito('stop');
+    askplus('stop');
   } catch {
     // Already stopped.
   }

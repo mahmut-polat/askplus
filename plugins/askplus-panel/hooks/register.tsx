@@ -3,7 +3,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { Catalog, InboxItem, LinkEntry } from '../types'
 
-const PANE = 'askito-inbox'
+const PANE = 'askplus-inbox'
 const POLL_MS = 4000
 const KIND_LABEL = { question: 'kindQuestion', approval: 'kindApproval', task: 'kindTask', script: 'kindScript' } as const
 // The panel shows the end of a script's output; the inbox page shows all of it.
@@ -58,23 +58,23 @@ function kindSvg(kind: InboxItem['kind'] | 'link' | 'file') {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="${color}" fill-opacity="0.18"/><g transform="translate(6 6) scale(0.8333)" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${shapes}</g></svg>`
 }
 
-const items = atom({ plugin: 'askito-panel', key: 'items' } as const, [], { shape: 'items-1' })
-const selected = atom({ plugin: 'askito-panel', key: 'selected' } as const, null, { shape: 'selected-1' })
+const items = atom({ plugin: 'askplus-panel', key: 'items' } as const, [], { shape: 'items-1' })
+const selected = atom({ plugin: 'askplus-panel', key: 'selected' } as const, null, { shape: 'selected-1' })
 // The item whose text is shown in a field, where it can be selected and copied in part.
-const plainText = atom({ plugin: 'askito-panel', key: 'plainText' } as const, null, { shape: 'plainText-1' })
-const filter = atom({ plugin: 'askito-panel', key: 'filter' } as const, null, { shape: 'filter-1' })
+const plainText = atom({ plugin: 'askplus-panel', key: 'plainText' } as const, null, { shape: 'plainText-1' })
+const filter = atom({ plugin: 'askplus-panel', key: 'filter' } as const, null, { shape: 'filter-1' })
 // What the search field holds: a number such as 42 or #42, or words from a title.
-const query = atom({ plugin: 'askito-panel', key: 'query' } as const, '', { shape: 'query-1' })
-const agents = atom({ plugin: 'askito-panel', key: 'agents' } as const, [], { shape: 'agents-1' })
-const view = atom({ plugin: 'askito-panel', key: 'view' } as const, 'waiting', { shape: 'view-1' })
-const sortMode = atom({ plugin: 'askito-panel', key: 'sort' } as const, 'newest', { shape: 'sort-1' })
-const catalog = atom({ plugin: 'askito-panel', key: 'catalog' } as const, {}, { shape: 'catalog-1' })
-const status = atom({ plugin: 'askito-panel', key: 'status' } as const, 'loading', { shape: 'status-1' })
-const error = atom({ plugin: 'askito-panel', key: 'error' } as const, false, { shape: 'error-1' })
-const links = atom({ plugin: 'askito-panel', key: 'links' } as const, [], { shape: 'links-1' })
-const woken = atom({ plugin: 'askito-panel', key: 'woken' } as const, [], { shape: 'woken-1' })
+const query = atom({ plugin: 'askplus-panel', key: 'query' } as const, '', { shape: 'query-1' })
+const agents = atom({ plugin: 'askplus-panel', key: 'agents' } as const, [], { shape: 'agents-1' })
+const view = atom({ plugin: 'askplus-panel', key: 'view' } as const, 'waiting', { shape: 'view-1' })
+const sortMode = atom({ plugin: 'askplus-panel', key: 'sort' } as const, 'newest', { shape: 'sort-1' })
+const catalog = atom({ plugin: 'askplus-panel', key: 'catalog' } as const, {}, { shape: 'catalog-1' })
+const status = atom({ plugin: 'askplus-panel', key: 'status' } as const, 'loading', { shape: 'status-1' })
+const error = atom({ plugin: 'askplus-panel', key: 'error' } as const, false, { shape: 'error-1' })
+const links = atom({ plugin: 'askplus-panel', key: 'links' } as const, [], { shape: 'links-1' })
+const woken = atom({ plugin: 'askplus-panel', key: 'woken' } as const, [], { shape: 'woken-1' })
 
-// A chat waiting with `askito wait` collects an answer within a second or two.
+// A chat waiting with `askplus wait` collects an answer within a second or two.
 // One that is not waiting is woken by its own panel after this long.
 const WAKE_AFTER_MS = 3000
 let sessionId: string | null | undefined
@@ -168,7 +168,7 @@ type Connection = { port: number; token: string; language?: string }
 
 async function connect($: EngineInterface): Promise<Connection | null> {
   const home = (await $.env.get('HOME')) || (await $.env.get('USERPROFILE'))
-  const root = (await $.env.get('ASKITO_HOME')) || `${home}/.askito`
+  const root = (await $.env.get('ASKPLUS_HOME')) || `${home}/.askplus`
   // `language` is what agents write in; `uiLanguage` is the panel's own wording.
   let config: { port?: number; uiLanguage?: string } = {}
   try {
@@ -178,7 +178,7 @@ async function connect($: EngineInterface): Promise<Connection | null> {
   }
   try {
     const token = (await $.fs.read(`${root}/ui.token`)).trim()
-    const port = Number(await $.env.get('ASKITO_PORT')) || config.port || 4517
+    const port = Number(await $.env.get('ASKPLUS_PORT')) || config.port || 4517
     // The desktop app only makes a link of https: or http://localhost.
     inboxHref = `http://localhost:${port}/login?t=${token}`
     // English unless the config names another language for the interface.
@@ -195,7 +195,7 @@ function request($: EngineInterface, link: Connection, path: string, body?: obje
   return $.http.fetch(`${origin}${path}`, {
     method: body ? 'POST' : 'GET',
     headers: {
-      Cookie: `askito_ui=${link.token}`,
+      Cookie: `askplus_ui=${link.token}`,
       Origin: origin,
       ...(body ? { 'Content-Type': 'application/json' } : {}),
     },
@@ -236,12 +236,12 @@ function wakeText(item: InboxItem) {
   const parts = [answer?.decision, answer?.choices?.length ? answer.choices.join(', ') : '', answer?.comment ? `"${answer.comment}"` : ''].filter(Boolean)
   const ref = item.number ?? item.id
   return [
-    `askito #${ref} "${item.title}" was answered: ${parts.join(': ')}.`,
-    `Collect it with \`~/.askito/bin/askito wait ${ref}\`, then carry on with the work it was for.`,
+    `askplus #${ref} "${item.title}" was answered: ${parts.join(': ')}.`,
+    `Collect it with \`~/.askplus/bin/askplus wait ${ref}\`, then carry on with the work it was for.`,
   ].join('\n')
 }
 
-// Tells askito this chat is open, and sends this chat's new answers in as its
+// Tells askplus this chat is open, and sends this chat's new answers in as its
 // next prompt, so the work goes on as soon as the person answers.
 async function wake($: EngineInterface, link: Connection, answered: InboxItem[]) {
   if (sessionId === undefined) sessionId = await $.session.id().catch(() => null)
@@ -357,7 +357,7 @@ async function openItem($: EngineInterface, ref: string) {
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'askito-panel', description: 'Show the ask++ inbox beside the chat. /askito-panel 42 opens item #42' })
+    await $.command.register({ name: 'askplus-panel', description: 'Show the ask++ inbox beside the chat. /askplus-panel 42 opens item #42' })
     void $.ui.open({ id: PANE, title: 'ask++' })
     await refresh($)
     $.clock.every(POLL_MS, () => void refresh($))
@@ -365,7 +365,7 @@ export const register: Register = on => {
     return next(e)
   })
 
-  on('command.run', { command: 'askito-panel' }, async ($, e) => {
+  on('command.run', { command: 'askplus-panel' }, async ($, e) => {
     await $.ui.open({ id: PANE, title: 'ask++' })
     await refresh($)
     const ref = (e.args ?? '').trim()
@@ -373,7 +373,7 @@ export const register: Register = on => {
     const item = await openItem($, ref)
     if (item) return { text: `Opened ask++ ${itemNumber(item)} "${item.title}".` }
     const number = ref.replace(/^#/, '')
-    return { text: `ask++ #${number} is not waiting for you or with a chat. Run askito open ${number} to see it in the inbox.` }
+    return { text: `ask++ #${number} is not waiting for you or with a chat. Run askplus open ${number} to see it in the inbox.` }
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
@@ -656,7 +656,7 @@ export const register: Register = on => {
               </Button>
             ) : null}
             {isOpen && item.chatLink ? (
-              // The panel only follows https links, so askito opens the claude:// one.
+              // The panel only follows https links, so askplus opens the claude:// one.
               <Button
                 key={`chat-${item.id}`}
                 plain

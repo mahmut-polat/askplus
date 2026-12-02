@@ -16,7 +16,9 @@ import { BEAT_FRESH_MS, startChat, WAKE_GRACE_MS } from './wake.js';
 const MAX_BODY = 256 * 1024;
 const MAX_WAIT_SECONDS = 120;
 const WAITER_GRACE_MS = 90_000;
-const COOKIE = 'askito_ui';
+const COOKIE = 'askplus_ui';
+// Panels and pages opened before the rename from askito still send the old name.
+const COOKIES = [COOKIE, 'askito_ui'];
 
 const STATIC_FILES = {
   '/': ['index.html', 'text/html; charset=utf-8'],
@@ -87,7 +89,7 @@ function launchFile(file, reveal) {
 }
 
 function continueChat(item) {
-  if (process.env.ASKITO_WAKE === 'off') return null;
+  if (process.env.ASKPLUS_WAKE === 'off') return null;
   return startChat(item, { logDir: filePath('logs') });
 }
 
@@ -103,12 +105,12 @@ export function createApp({
   wakeGraceMs = WAKE_GRACE_MS,
   cloud = null,
 }) {
-  const allowedHosts = new Set([`askito.localhost:${port}`, `127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`]);
+  const allowedHosts = new Set([`askplus.localhost:${port}`, `askito.localhost:${port}`, `127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`]);
   const allowedOrigins = new Set([...allowedHosts].map((h) => `http://${h}`));
   const streams = new Set();
   const waiters = new Map();
   const running = new Map();
-  // When the askito panel inside each open chat last checked in, by session id.
+  // When the askplus panel inside each open chat last checked in, by session id.
   const beats = new Map();
   const wakeTimers = new Set();
   // One continuation per answer, even if the answer event repeats.
@@ -177,7 +179,7 @@ export function createApp({
       woken.add(key);
       try {
         const started = wakeChat(item);
-        if (started) store.handover(id, started.resumed ? 'askito continued the chat with the answer.' : 'The chat was closed; askito started a new chat with the answer.');
+        if (started) store.handover(id, started.resumed ? 'askplus continued the chat with the answer.' : 'The chat was closed; askplus started a new chat with the answer.');
       } catch {
         // A chat that cannot be started leaves the item as it was; the next chat in the project picks it up.
       }
@@ -195,8 +197,8 @@ export function createApp({
   function caller(req) {
     const header = req.headers.authorization ?? '';
     if (header.startsWith('Bearer ') && sameSecret(header.slice(7), tokens.agent)) return 'agent';
-    const cookie = (req.headers.cookie ?? '').split(';').map((c) => c.trim()).find((c) => c.startsWith(`${COOKIE}=`));
-    if (cookie && sameSecret(cookie.slice(COOKIE.length + 1), tokens.ui)) return 'human';
+    const cookies = (req.headers.cookie ?? '').split(';').map((c) => c.trim());
+    if (COOKIES.some((name) => cookies.some((c) => c.startsWith(`${name}=`) && sameSecret(c.slice(name.length + 1), tokens.ui)))) return 'human';
     return null;
   }
 
@@ -258,7 +260,8 @@ export function createApp({
       throw new HttpError(403, 'bad_origin', 'browser requests must come from the inbox page');
     }
 
-    if (route === 'GET /api/health') return sendJson(res, 200, { name: 'askito', version: VERSION, pid: process.pid });
+    // Chats opened before the rename check name, so it keeps the old value.
+    if (route === 'GET /api/health') return sendJson(res, 200, { app: 'askplus', name: 'askito', version: VERSION, pid: process.pid });
 
     if (route === 'GET /api/events') {
       require_(who, 'human');
@@ -308,8 +311,8 @@ export function createApp({
       return sendJson(res, 200, { ...store.followups(session), orphans });
     }
 
-    // The askito panel inside an open chat says so every few seconds. That
-    // chat is woken by its panel, so askito does not start another one.
+    // The askplus panel inside an open chat says so every few seconds. That
+    // chat is woken by its panel, so askplus does not start another one.
     if (route === 'POST /api/sessions/beat') {
       require_(who, 'human');
       const body = await readJson(req);
@@ -433,7 +436,7 @@ export function createApp({
       reply: ['agent', () => store.reply(id, body)],
       progress: ['agent', () => store.progress(id, body)],
       done: ['agent', () => store.close(id, 'agent', body.note)],
-      // The Claude panel cannot follow a claude:// link, so askito opens the
+      // The Claude panel cannot follow a claude:// link, so askplus opens the
       // chat for it. The store only keeps links of the app's own form.
       chat: [
         'human',
@@ -455,7 +458,7 @@ export function createApp({
     if (url.pathname === '/login') {
       if (!sameSecret(url.searchParams.get('t'), tokens.ui)) {
         res.writeHead(401, { ...SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' });
-        res.end('This link is out of date. Run: askito open\n');
+        res.end('This link is out of date. Run: askplus open\n');
         return;
       }
       res.writeHead(302, {
@@ -474,7 +477,7 @@ export function createApp({
     }
     if (url.pathname === '/' && caller(req) !== 'human') {
       res.writeHead(401, { ...SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('Open the inbox from a terminal: askito open\n');
+      res.end('Open the inbox from a terminal: askplus open\n');
       return;
     }
     res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': entry[1] });
@@ -516,9 +519,9 @@ export function serve() {
   const port = getPort();
   const store = new Store(filePath('items.json'));
   const config = readConfig();
-  const quiet = config.notifications === false || process.env.ASKITO_NO_NOTIFY === '1';
+  const quiet = config.notifications === false || process.env.ASKPLUS_NO_NOTIFY === '1';
 
-  // Sync runs only after askito login. Without cloud.json nothing leaves the machine.
+  // Sync runs only after askplus login. Without cloud.json nothing leaves the machine.
   const sync = new Sync({ store });
 
   const stop = () => {
@@ -544,7 +547,7 @@ export function serve() {
 
   server.on('error', (err) => {
     // Two chats can start the server at once; the loser exits quietly.
-    process.stderr.write(`askito: ${err.message}\n`);
+    process.stderr.write(`askplus: ${err.message}\n`);
     process.exit(err.code === 'EADDRINUSE' ? 3 : 1);
   });
   server.listen(port, '127.0.0.1', () => {

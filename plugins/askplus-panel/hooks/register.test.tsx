@@ -1,12 +1,12 @@
 import { expect, test } from 'claude-code/testing'
 
 const PANE = {
-  plugin: 'askito-panel',
+  plugin: 'askplus-panel',
   component: 'Pane',
-  requestId: 'askito-inbox',
+  requestId: 'askplus-inbox',
   surface: 'desktop',
   props: {
-    title: 'askito',
+    title: 'askplus',
     isFocused: false,
     bodyColumns: 40,
     placement: 'dock',
@@ -19,7 +19,7 @@ const WORDS = {
   kindApproval: 'Approval',
   headWaiting: 'waiting for you',
   approve: 'Approve',
-  panelOffline: 'askito is not running.',
+  panelOffline: 'askplus is not running.',
   chatLabel: 'Chat',
 }
 // Asked two hours ago, so the date line is today's.
@@ -55,7 +55,7 @@ async function start($: any, on: any, options: { installed?: boolean; items?: ob
     prompts.push(e.text)
     return { text: e.text }
   })
-  on('command.register', () => ({ value: { command: 'askito-panel' } }))
+  on('command.register', () => ({ value: { command: 'askplus-panel' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
   // Never resolves, so the poll does not spin during the test.
@@ -113,10 +113,10 @@ test('an answer for this chat wakes it once; other chats and collected answers a
   await start($, on, { agents: [mine, fresh, other, collected] })
   expect(beats).toEqual(['this-chat'])
   expect(prompts).toHaveLength(1)
-  expect(prompts[0]).toContain('askito #7 "Ship it?" was answered: option: Ship: "today".')
-  expect(prompts[0]).toContain('askito wait 7')
+  expect(prompts[0]).toContain('askplus #7 "Ship it?" was answered: option: Ship: "today".')
+  expect(prompts[0]).toContain('askplus wait 7')
   // The next poll finds the same answer still uncollected and does not send it again.
-  await $.command.run({ command: 'askito-panel', args: '' })
+  await $.command.run({ command: 'askplus-panel', args: '' })
   expect(prompts).toHaveLength(1)
 })
 
@@ -129,7 +129,7 @@ test('approving posts the answer as the browser would', async ($, on) => {
   for (let i = 0; i < 100; i += 1) await Promise.resolve()
   expect(sent).toHaveLength(1)
   expect(sent[0].url).toBe('http://127.0.0.1:4517/api/items/abc123/answer')
-  expect(sent[0].init?.headers?.Cookie).toBe('askito_ui=secret')
+  expect(sent[0].init?.headers?.Cookie).toBe('askplus_ui=secret')
   expect(sent[0].init?.headers?.Origin).toBe('http://127.0.0.1:4517')
   expect(JSON.parse(sent[0].init?.body ?? '{}').decision).toBe('approved')
   await ui.unmount()
@@ -353,7 +353,7 @@ test('with one project there is no filter row', async ($, on) => {
   await ui.unmount()
 })
 
-test('without askito the pane says so', async ($, on) => {
+test('without askplus the pane says so', async ($, on) => {
   await start($, on, { installed: false })
   const ui = await $.ui.mount(PANE)
   expect(await ui.find({ type: 'Text' })).toBeDefined()
@@ -371,7 +371,7 @@ test('Links lists published pages, and each title opens its address', async ($, 
   await ui.unmount()
 })
 
-test('Files lists files on this computer, and Open asks askito to open one', async ($, on) => {
+test('Files lists files on this computer, and Open asks askplus to open one', async ($, on) => {
   const file = { id: 'fil1', title: 'Promo cut 3', url: null, path: '/Users/me/promo/cut3.mp4', exists: true, body: null, project: 'billing', chat: null, account: null, createdAt: '2026-11-21T10:00:00.000Z', updatedAt: '2026-11-21T10:00:00.000Z' }
   const sent = await start($, on, { items: [ITEM], links: [file] })
   const ui = await $.ui.mount(PANE)

@@ -14,8 +14,8 @@ export function notifyCommand(platform, rawTitle, rawBody) {
     const script =
       'Add-Type -AssemblyName System.Windows.Forms;' +
       '$n=New-Object System.Windows.Forms.NotifyIcon;$n.Icon=[System.Drawing.SystemIcons]::Information;$n.Visible=$true;' +
-      '$n.ShowBalloonTip(6000,$env:ASKITO_N_TITLE,$env:ASKITO_N_BODY,"Info");Start-Sleep 7;$n.Dispose()';
-    return ['powershell', ['-NoProfile', '-NonInteractive', '-Command', script], { env: { ...process.env, ASKITO_N_TITLE: title, ASKITO_N_BODY: body } }];
+      '$n.ShowBalloonTip(6000,$env:ASKPLUS_N_TITLE,$env:ASKPLUS_N_BODY,"Info");Start-Sleep 7;$n.Dispose()';
+    return ['powershell', ['-NoProfile', '-NonInteractive', '-Command', script], { env: { ...process.env, ASKPLUS_N_TITLE: title, ASKPLUS_N_BODY: body } }];
   }
   return ['notify-send', ['--', title, body], {}];
 }

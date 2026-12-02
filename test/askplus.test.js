@@ -19,12 +19,12 @@ import { Store } from '../src/store.js';
 import { findTranscript, wakeCommand, wakePrompt } from '../src/wake.js';
 
 // No test may start a real Claude chat, here or in a server it spawns.
-process.env.ASKITO_WAKE = 'off';
+process.env.ASKPLUS_WAKE = 'off';
 
 const run = promisify(execFile);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const BIN = path.join(ROOT, 'bin', 'askito.js');
-const tempDir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'askito-test-'));
+const BIN = path.join(ROOT, 'bin', 'askplus.js');
+const tempDir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'askplus-test-'));
 const CHAT_LINK = 'claude://claude.ai/epitaxy/local_0325ae8d-01dd-48a2-a61d-6ab717343e71';
 
 function newStore() {
@@ -33,17 +33,17 @@ function newStore() {
 
 describe('panel setup', () => {
   // Removing the panel to reinstall it unloaded it from every open session, whose
-  // panes then said "askito-panel has not drawn in this pane".
+  // panes then said "askplus-panel has not drawn in this pane".
   test('an installed panel is updated, never removed', () => {
     const steps = panelSteps(true, '/app');
     assert.ok(steps.every((args) => !args.includes('uninstall') && !args.includes('remove')));
-    assert.deepEqual(steps.at(-1), ['plugin', 'update', 'askito-panel@askito', '--yes']);
-    assert.deepEqual(panelSteps(false, '/app'), [['plugin', 'marketplace', 'add', '/app'], ['plugin', 'install', 'askito-panel@askito']]);
+    assert.deepEqual(steps.at(-1), ['plugin', 'update', 'askplus-panel@askplus', '--yes']);
+    assert.deepEqual(panelSteps(false, '/app'), [['plugin', 'marketplace', 'add', '/app'], ['plugin', 'install', 'askplus-panel@askplus']]);
   });
 
   test('the panel version follows its files, so an update gets its own folder', () => {
     const dir = tempDir();
-    fs.cpSync(path.join(ROOT, 'plugins', 'askito-panel'), dir, { recursive: true });
+    fs.cpSync(path.join(ROOT, 'plugins', 'askplus-panel'), dir, { recursive: true });
     const first = stampPanelVersion(dir);
     assert.match(first, /^0\.1\.0-[0-9a-f]{10}$/);
     assert.equal(stampPanelVersion(dir), first);
@@ -197,7 +197,7 @@ describe('store', () => {
 
   test('the first-run question reaches pickup in every project and shows its key', () => {
     const store = newStore();
-    const item = store.create({ kind: 'approval', title: 'Tell chats?', project: 'askito', key: 'first-run-broadcast' });
+    const item = store.create({ kind: 'approval', title: 'Tell chats?', project: 'askplus', key: 'first-run-broadcast' });
     store.answer(item.id, { decision: 'approved' });
     const picked = store.pickup({ project: 'somewhere-else' });
     assert.deepEqual(picked.map((i) => i.id), [item.id]);
@@ -520,7 +520,7 @@ describe('notifications', () => {
     const [command, args, options] = notifyCommand('win32', '$(evil)', 'B');
     assert.equal(command, 'powershell');
     assert.doesNotMatch(args.join(' '), /evil/);
-    assert.equal(options.env.ASKITO_N_TITLE, '$(evil)');
+    assert.equal(options.env.ASKPLUS_N_TITLE, '$(evil)');
   });
 });
 
@@ -581,7 +581,7 @@ describe('server', () => {
   }
 
   const agent = { Authorization: `Bearer ${tokens.agent}` };
-  const human = () => ({ Cookie: `askito_ui=${tokens.ui}`, Origin: `http://127.0.0.1:${port}` });
+  const human = () => ({ Cookie: `askplus_ui=${tokens.ui}`, Origin: `http://127.0.0.1:${port}` });
   const create = async (body) => (await call('POST', '/api/items', { headers: agent, body })).json().item;
 
   test('an unknown Host header is refused, which blocks DNS rebinding', async () => {
@@ -589,8 +589,14 @@ describe('server', () => {
     assert.equal(res.status, 403);
   });
 
-  test('the friendly askito.localhost address is accepted, for reads and browser posts', async () => {
-    const friendly = `askito.localhost:${port}`;
+  test('a page or panel opened before the rename still gets in', async () => {
+    const headers = { Host: `askito.localhost:${port}`, Cookie: `askito_ui=${tokens.ui}` };
+    assert.equal((await call('GET', '/api/items?status=open', { headers })).status, 200);
+    assert.equal((await call('GET', '/api/items?status=open', { headers: { ...headers, Cookie: 'askito_ui=wrong' } })).status, 401);
+  });
+
+  test('the friendly askplus.localhost address is accepted, for reads and browser posts', async () => {
+    const friendly = `askplus.localhost:${port}`;
     assert.equal((await call('GET', '/api/health', { headers: { Host: friendly } })).status, 200);
     const item = await create({ kind: 'approval', title: 'From the friendly host' });
     const res = await call('POST', `/api/items/${item.id}/answer`, {
@@ -842,17 +848,17 @@ describe('waking a chat', () => {
     id: 'abc',
     number: 42,
     title: 'Ship it?',
-    project: 'askito',
+    project: 'askplus',
     sessionId: '0325ae8d-01dd-48a2-a61d-6ab717343e71',
     answer: { decision: 'option', choices: ['Yes'], comment: 'today', at: '2026-11-27T10:00:00.000Z' },
   };
 
   test('the prompt carries the answer and the command that collects it', () => {
     const text = wakePrompt(answered);
-    assert.match(text, /askito #42 "Ship it\?" was answered: option: Yes: "today"\./);
-    assert.match(text, /askito wait 42/);
+    assert.match(text, /askplus #42 "Ship it\?" was answered: option: Yes: "today"\./);
+    assert.match(text, /askplus wait 42/);
     assert.doesNotMatch(text, /new chat/);
-    assert.match(wakePrompt(answered, { resumed: false }), /new chat in project "askito".*askito claim 42/s);
+    assert.match(wakePrompt(answered, { resumed: false }), /new chat in project "askplus".*askplus claim 42/s);
   });
 
   test('a chat with a transcript is resumed in its folder, any other gets a new chat there', () => {
@@ -879,7 +885,7 @@ describe('waking a chat', () => {
 describe('end to end', () => {
   const home = tempDir();
   const fakeHome = tempDir();
-  const env = { ...process.env, HOME: fakeHome, ASKITO_HOME: home, ASKITO_PORT: '45991', ASKITO_NO_NOTIFY: '1', PATH: path.dirname(process.execPath) };
+  const env = { ...process.env, HOME: fakeHome, ASKPLUS_HOME: home, ASKPLUS_PORT: '45991', ASKPLUS_NO_NOTIFY: '1', PATH: path.dirname(process.execPath) };
   const cli = (...args) => run(process.execPath, [BIN, ...args], { env, cwd: fakeHome });
 
   after(async () => {
@@ -921,7 +927,7 @@ describe('end to end', () => {
     const ui = fs.readFileSync(path.join(home, 'ui.token'), 'utf8').trim();
     const res = await fetch(`http://127.0.0.1:45991/api/items/${id}/answer`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: `askito_ui=${ui}`, Origin: 'http://127.0.0.1:45991' },
+      headers: { 'Content-Type': 'application/json', Cookie: `askplus_ui=${ui}`, Origin: 'http://127.0.0.1:45991' },
       body: JSON.stringify(body),
     });
     assert.equal(res.status, 200);
@@ -950,7 +956,7 @@ describe('end to end', () => {
     const { stdout, stderr } = await cli('ask', 'Numbered one', '--project', 'demo');
     const number = stdout.trim();
     assert.match(number, /^\d+$/);
-    assert.match(stderr, new RegExp(`askito #${number} "Numbered one" http://askito\\.localhost:\\d+/#${number}`));
+    assert.match(stderr, new RegExp(`askplus #${number} "Numbered one" http://askplus\\.localhost:\\d+/#${number}`));
     const listed = (await cli('list', '--status', 'open')).stdout;
     assert.match(listed, new RegExp(`^\\s*${number}\\b.*Numbered one`, 'm'));
   });
@@ -963,19 +969,19 @@ describe('end to end', () => {
     assert.ok((await cli('open', '--url')).stdout.includes(secret));
   });
 
-  test('the skill tells the agent to open the inbox for /askito', () => {
+  test('the skill tells the agent to open the inbox for /askplus', () => {
     const skill = fs.readFileSync(path.join(ROOT, 'skill', 'SKILL.md'), 'utf8');
-    assert.match(skill, /types `\/askito`/);
-    assert.match(skill, /askito open/);
+    assert.match(skill, /types `\/askplus`/);
+    assert.match(skill, /askplus open/);
   });
 
   describe('enforcement hooks', () => {
     const hook = (name, input) => spawnSync(process.execPath, [BIN, 'hook', name], { input: JSON.stringify(input), env, cwd: fakeHome, encoding: 'utf8' });
 
-    test('the chat question tool is blocked and points at askito', () => {
+    test('the chat question tool is blocked and points at askplus', () => {
       const res = hook('block-question', { tool_name: 'AskUserQuestion', tool_input: {} });
       assert.equal(res.status, 2);
-      assert.match(res.stderr, /askito(\.cmd)? ask/);
+      assert.match(res.stderr, /askplus(\.cmd)? ask/);
     });
 
     test('end-of-turn buttons are blocked only when they carry a question', () => {
@@ -1018,7 +1024,7 @@ describe('end to end', () => {
       for (const name of ['session', 'reminder']) {
         const res = hook(name, { cwd: fakeHome });
         assert.equal(res.status, 0);
-        assert.match(JSON.parse(res.stdout).hookSpecificOutput.additionalContext, /askito/);
+        assert.match(JSON.parse(res.stdout).hookSpecificOutput.additionalContext, /askplus/);
       }
     });
 
@@ -1029,7 +1035,7 @@ describe('end to end', () => {
       assert.match(JSON.parse(hook('reminder', { cwd: fakeHome }).stdout).hookSpecificOutput.additionalContext, /notes in Turkish/);
       await assert.rejects(cli('language', 'xx'), /language must be one of/);
       const ui = fs.readFileSync(path.join(home, 'ui.token'), 'utf8').trim();
-      const headers = { 'Content-Type': 'application/json', Cookie: `askito_ui=${ui}`, Origin: 'http://127.0.0.1:45991' };
+      const headers = { 'Content-Type': 'application/json', Cookie: `askplus_ui=${ui}`, Origin: 'http://127.0.0.1:45991' };
       const saved = await fetch('http://127.0.0.1:45991/api/settings', { method: 'POST', headers, body: JSON.stringify({ writingLanguage: 'en' }) });
       assert.equal((await saved.json()).writingLanguage, 'en');
       assert.equal((await cli('language')).stdout.trim(), 'en');
@@ -1039,7 +1045,7 @@ describe('end to end', () => {
     });
 
     test('a chat cannot stop while it owes a report on an answer', async () => {
-      const session = { env: { ...env, ASKITO_SESSION: 'follow-1' }, cwd: fakeHome };
+      const session = { env: { ...env, ASKPLUS_SESSION: 'follow-1' }, cwd: fakeHome };
       const posted = await run(process.execPath, [BIN, 'ask', 'Report back', '--project', 'demo'], session);
       const id = posted.stdout.trim();
       await answerAsHuman(id, { decision: 'comment', comment: 'use the blue one' });
@@ -1059,22 +1065,22 @@ describe('end to end', () => {
     });
 
     test('a chat in the project is told about work another chat dropped', async () => {
-      const posted = await run(process.execPath, [BIN, 'ask', 'Dropped work', '--project', 'handover'], { env: { ...env, ASKITO_SESSION: 'dead-chat' }, cwd: fakeHome });
+      const posted = await run(process.execPath, [BIN, 'ask', 'Dropped work', '--project', 'handover'], { env: { ...env, ASKPLUS_SESSION: 'dead-chat' }, cwd: fakeHome });
       const id = posted.stdout.trim();
       await answerAsHuman(id, { decision: 'comment', comment: 'carry on' });
       const assignAny = await fetch(`http://127.0.0.1:45991/api/items/${id}/assign`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Cookie: `askito_ui=${fs.readFileSync(path.join(home, 'ui.token'), 'utf8').trim()}`, Origin: 'http://127.0.0.1:45991' },
+        headers: { 'Content-Type': 'application/json', Cookie: `askplus_ui=${fs.readFileSync(path.join(home, 'ui.token'), 'utf8').trim()}`, Origin: 'http://127.0.0.1:45991' },
         body: JSON.stringify({ anyChat: true }),
       });
       assert.equal(assignAny.status, 200);
-      const live = { ...env, ASKITO_PROJECT: 'handover' };
+      const live = { ...env, ASKPLUS_PROJECT: 'handover' };
       const res = spawnSync(process.execPath, [BIN, 'hook', 'stop'], { input: JSON.stringify({ session_id: 'live-chat', last_assistant_message: 'Done.' }), env: live, cwd: fakeHome, encoding: 'utf8' });
       assert.equal(res.status, 2);
       assert.match(res.stderr, /claim/);
       assert.match(res.stderr, /carry on/);
-      await run(process.execPath, [BIN, 'claim', id], { env: { ...env, ASKITO_SESSION: 'live-chat' }, cwd: fakeHome });
-      await run(process.execPath, [BIN, 'done', id, 'Finished it'], { env: { ...env, ASKITO_SESSION: 'live-chat' }, cwd: fakeHome });
+      await run(process.execPath, [BIN, 'claim', id], { env: { ...env, ASKPLUS_SESSION: 'live-chat' }, cwd: fakeHome });
+      await run(process.execPath, [BIN, 'done', id, 'Finished it'], { env: { ...env, ASKPLUS_SESSION: 'live-chat' }, cwd: fakeHome });
     });
 
     test('broken input never blocks a tool', () => {
@@ -1082,10 +1088,10 @@ describe('end to end', () => {
       assert.equal(res.status, 0);
     });
 
-    test('when askito cannot run, chats may ask normally', async () => {
+    test('when askplus cannot run, chats may ask normally', async () => {
       const other = http.createServer((_, res) => res.end('something else'));
       await new Promise((r) => other.listen(45993, '127.0.0.1', r));
-      const running = run(process.execPath, [BIN, 'hook', 'block-question'], { env: { ...env, ASKITO_PORT: '45993' }, cwd: fakeHome });
+      const running = run(process.execPath, [BIN, 'hook', 'block-question'], { env: { ...env, ASKPLUS_PORT: '45993' }, cwd: fakeHome });
       running.child.stdin.end(JSON.stringify({ tool_name: 'AskUserQuestion', tool_input: {} }));
       await running;
       other.close();
@@ -1094,26 +1100,26 @@ describe('end to end', () => {
 
   test('an agent cannot use the command line to approve', async () => {
     const help = await cli('--help');
-    assert.doesNotMatch(help.stdout, /askito answer/);
+    assert.doesNotMatch(help.stdout, /askplus answer/);
     await assert.rejects(cli('answer', 'abc'), /unknown command/);
   });
 
   test('MCP lists its tools and completes a question', async (t) => {
     const session = mcpSession(t);
     const init = await session.call('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } });
-    assert.equal(init.result.serverInfo.name, 'askito');
+    assert.equal(init.result.serverInfo.name, 'askplus');
     assert.equal(init.result.protocolVersion, '2025-06-18');
 
     const list = await session.call('tools/list', {});
-    assert.deepEqual(list.result.tools.map((tool) => tool.name), ['askito_ask', 'askito_script', 'askito_wait', 'askito_pickup', 'askito_ack', 'askito_reply', 'askito_claim', 'askito_progress', 'askito_done', 'askito_link']);
+    assert.deepEqual(list.result.tools.map((tool) => tool.name), ['askplus_ask', 'askplus_script', 'askplus_wait', 'askplus_pickup', 'askplus_ack', 'askplus_reply', 'askplus_claim', 'askplus_progress', 'askplus_done', 'askplus_link']);
 
-    const asked = await session.call('tools/call', { name: 'askito_ask', arguments: { title: 'From MCP', project: 'demo', kind: 'approval' } });
+    const asked = await session.call('tools/call', { name: 'askplus_ask', arguments: { title: 'From MCP', project: 'demo', kind: 'approval' } });
     const id = asked.result.content[0].text.match(/id: (\w+)/)[1];
 
-    const pending = await session.call('tools/call', { name: 'askito_wait', arguments: { ids: [id], timeout_seconds: 1 } });
+    const pending = await session.call('tools/call', { name: 'askplus_wait', arguments: { ids: [id], timeout_seconds: 1 } });
     assert.match(pending.result.content[0].text, /^PENDING/);
 
-    const waiting = session.call('tools/call', { name: 'askito_wait', arguments: { ids: [id], timeout_seconds: 20 } });
+    const waiting = session.call('tools/call', { name: 'askplus_wait', arguments: { ids: [id], timeout_seconds: 20 } });
     await new Promise((r) => setTimeout(r, 200));
     await answerAsHuman(id, { decision: 'rejected', comment: 'not today' });
     const answered = await waiting;
@@ -1131,9 +1137,9 @@ describe('end to end', () => {
 describe('setup', () => {
   function sandbox() {
     const fakeHome = tempDir();
-    const home = path.join(fakeHome, '.askito');
+    const home = path.join(fakeHome, '.askplus');
     // PATH holds only node, so no real AI tool on this machine can be touched.
-    const env = { ...process.env, HOME: fakeHome, USERPROFILE: fakeHome, APPDATA: path.join(fakeHome, 'AppData'), ASKITO_HOME: home, ASKITO_PORT: '45992', ASKITO_NO_NOTIFY: '1', PATH: path.dirname(process.execPath) };
+    const env = { ...process.env, HOME: fakeHome, USERPROFILE: fakeHome, APPDATA: path.join(fakeHome, 'AppData'), ASKPLUS_HOME: home, ASKPLUS_PORT: '45992', ASKPLUS_NO_NOTIFY: '1', PATH: path.dirname(process.execPath) };
     const cli = (...args) => run(process.execPath, [BIN, ...args], { env, cwd: fakeHome });
     return { fakeHome, home, cli };
   }
@@ -1151,17 +1157,17 @@ describe('setup', () => {
 
     const cursor = JSON.parse(fs.readFileSync(path.join(fakeHome, '.cursor', 'mcp.json'), 'utf8'));
     assert.equal(cursor.mcpServers.mine.command, 'x');
-    assert.equal(cursor.mcpServers.askito.args.at(-1), 'mcp');
-    assert.equal(cursor.mcpServers.askito.type, 'stdio');
+    assert.equal(cursor.mcpServers.askplus.args.at(-1), 'mcp');
+    assert.equal(cursor.mcpServers.askplus.type, 'stdio');
     const toml = fs.readFileSync(path.join(fakeHome, '.codex', 'config.toml'), 'utf8');
     assert.match(toml, /model = "x"/);
-    assert.match(toml, /\[mcp_servers\.askito\]/);
+    assert.match(toml, /\[mcp_servers\.askplus\]/);
     const rules = fs.readFileSync(path.join(fakeHome, '.claude', 'CLAUDE.md'), 'utf8');
     assert.match(rules, /Keep this\./);
-    assert.match(rules, /askito inbox/);
+    assert.match(rules, /askplus inbox/);
     assert.match(rules, /mandatory/i);
     assert.match(rules, /AskUserQuestion/);
-    assert.ok(fs.existsSync(path.join(fakeHome, '.claude', 'skills', 'askito', 'SKILL.md')));
+    assert.ok(fs.existsSync(path.join(fakeHome, '.claude', 'skills', 'askplus', 'SKILL.md')));
     assert.ok(fs.existsSync(path.join(home, 'backups')));
 
     await cli('setup');
@@ -1169,18 +1175,51 @@ describe('setup', () => {
     assert.equal(again, rules);
     assert.equal(fs.readFileSync(path.join(fakeHome, '.codex', 'config.toml'), 'utf8'), toml);
 
-    const statusEnv = { env: { ...process.env, HOME: fakeHome, ASKITO_HOME: home, ASKITO_PORT: '45992' } };
+    const statusEnv = { env: { ...process.env, HOME: fakeHome, ASKPLUS_HOME: home, ASKPLUS_PORT: '45992' } };
     const { stdout } =
       process.platform === 'win32'
-        ? await run('cmd.exe', ['/d', '/c', path.join(home, 'bin', 'askito.cmd'), 'status'], statusEnv)
-        : await run(path.join(home, 'bin', 'askito'), ['status'], statusEnv);
+        ? await run('cmd.exe', ['/d', '/c', path.join(home, 'bin', 'askplus.cmd'), 'status'], statusEnv)
+        : await run(path.join(home, 'bin', 'askplus'), ['status'], statusEnv);
     assert.match(stdout, /running/);
 
     await cli('uninstall');
     assert.equal(fs.readFileSync(path.join(fakeHome, '.claude', 'CLAUDE.md'), 'utf8'), '# My rules\n\nKeep this.\n');
     assert.equal(fs.readFileSync(path.join(fakeHome, '.codex', 'config.toml'), 'utf8'), 'model = "x"\n');
-    assert.equal(JSON.parse(fs.readFileSync(path.join(fakeHome, '.cursor', 'mcp.json'), 'utf8')).mcpServers.askito, undefined);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(fakeHome, '.cursor', 'mcp.json'), 'utf8')).mcpServers.askplus, undefined);
+    assert.ok(!fs.existsSync(path.join(fakeHome, '.claude', 'skills', 'askplus')));
+  });
+
+  test('setup moves an askito install over: data, command and every old entry', async () => {
+    const { fakeHome, home, cli } = sandbox();
+    const old = path.join(fakeHome, '.askito');
+    fs.mkdirSync(path.join(old, 'bin'), { recursive: true });
+    const shim = process.platform === 'win32' ? 'askito.cmd' : 'askito';
+    fs.writeFileSync(path.join(old, 'bin', shim), 'old');
+    fs.writeFileSync(path.join(old, 'config.json'), JSON.stringify({ language: 'tr', welcomed: true }));
+    fs.mkdirSync(path.join(fakeHome, '.claude', 'skills', 'askito'), { recursive: true });
+    const block = '<!-- askito:start -->\nold rule\n<!-- askito:end -->\n';
+    fs.writeFileSync(path.join(fakeHome, '.claude', 'CLAUDE.md'), `# My rules\n\n${block}`);
+    const oldHook = { hooks: [{ type: 'command', command: '"/x/.askito/bin/askito" hook stop' }] };
+    fs.writeFileSync(path.join(fakeHome, '.claude', 'settings.json'), JSON.stringify({ hooks: { Stop: [oldHook] } }));
+    fs.mkdirSync(path.join(fakeHome, '.codex'));
+    fs.writeFileSync(path.join(fakeHome, '.codex', 'config.toml'), '# askito:start\n[mcp_servers.askito]\n# askito:end\n');
+    fs.mkdirSync(path.join(fakeHome, '.cursor'));
+    fs.writeFileSync(path.join(fakeHome, '.cursor', 'mcp.json'), JSON.stringify({ mcpServers: { mine: { command: 'x' }, askito: { command: 'y' } } }));
+
+    await cli('setup');
+
+    assert.equal(JSON.parse(fs.readFileSync(path.join(home, 'config.json'), 'utf8')).language, 'tr');
+    assert.ok(fs.lstatSync(old).isSymbolicLink());
+    assert.match(fs.readFileSync(path.join(old, 'bin', shim), 'utf8'), /askplus\.js/);
     assert.ok(!fs.existsSync(path.join(fakeHome, '.claude', 'skills', 'askito')));
+    const rules = fs.readFileSync(path.join(fakeHome, '.claude', 'CLAUDE.md'), 'utf8');
+    assert.match(rules, /# My rules/);
+    assert.doesNotMatch(rules, /askito/);
+    assert.doesNotMatch(fs.readFileSync(path.join(fakeHome, '.claude', 'settings.json'), 'utf8'), /bin\/askito/);
+    assert.doesNotMatch(fs.readFileSync(path.join(fakeHome, '.codex', 'config.toml'), 'utf8'), /askito/);
+    assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(fakeHome, '.cursor', 'mcp.json'), 'utf8')).mcpServers), ['mine', 'askplus']);
+    await cli('uninstall', '--purge');
+    assert.ok(!fs.lstatSync(old, { throwIfNoEntry: false }));
   });
 
   test('a config file with comments is left untouched', async () => {
@@ -1202,7 +1241,7 @@ describe('setup', () => {
     const start = lines.findIndex((line) => line.startsWith('SKIPPED Claude panel'));
     assert.ok(start > lines.findIndex((line) => line.startsWith('Open the inbox')), 'the note comes after the rest of the output');
     assert.equal(lines.at(-2).trim(), `claude plugin marketplace add "${path.join(home, 'app')}"`);
-    assert.equal(lines.at(-1).trim(), 'claude plugin install askito-panel@askito');
+    assert.equal(lines.at(-1).trim(), 'claude plugin install askplus-panel@askplus');
     await cli('uninstall', '--purge');
   });
 
@@ -1258,7 +1297,7 @@ describe('setup', () => {
   });
 });
 
-// A stand-in for askito.net that follows docs/SYNC.md in the askito-cloud repository.
+// A stand-in for askito.net that follows docs/SYNC.md in the askplus-cloud repository.
 function fakeCloud() {
   const state = { requests: [], items: new Map(), changes: [], tokens: new Set(), polls: 0 };
   let base = '';
@@ -1396,7 +1435,7 @@ describe('scripts', () => {
     const reloaded = new Store(store.file);
     const after = reloaded.get(item.id);
     assert.equal(after.run.state, 'finished');
-    assert.match(after.run.error, /askito stopped/);
+    assert.match(after.run.error, /askplus stopped/);
     assert.equal(after.answer.decision, 'ran');
     clearTimeout(reloaded.timer);
   });
@@ -1415,7 +1454,7 @@ describe('scripts', () => {
 
   test('the real runner reports a missing program and a missing folder', async () => {
     const end = (cmd) => new Promise((resolve) => startScript(cmd, { onOutput: () => {}, onExit: resolve }));
-    assert.match((await end({ command: ['askito-no-such-program'], cwd: folder })).error, /was not found/);
+    assert.match((await end({ command: ['askplus-no-such-program'], cwd: folder })).error, /was not found/);
     assert.match((await end({ command: [process.execPath], cwd: path.join(folder, 'gone') })).error, /does not exist/);
   });
 
@@ -1425,7 +1464,7 @@ describe('scripts', () => {
     const item = script(store);
     const sync = new Sync({ store, log: () => {} });
     const sent = [];
-    sync.cloud = { server: 'https://askito.invalid', token: 'x' };
+    sync.cloud = { server: 'https://askplus.invalid', token: 'x' };
     sync.call = async (method, route, body) => {
       sent.push(...(body?.items ?? []).map((i) => i.id));
       return { status: 200, body: {} };
@@ -1482,7 +1521,7 @@ describe('scripts', () => {
     }
 
     const agent = { Authorization: `Bearer ${tokens.agent}` };
-    const human = () => ({ Cookie: `askito_ui=${tokens.ui}`, Origin: `http://127.0.0.1:${port}` });
+    const human = () => ({ Cookie: `askplus_ui=${tokens.ui}`, Origin: `http://127.0.0.1:${port}` });
     const post = async () => (await call('POST', '/api/items', { headers: agent, body: { kind: 'script', title: 'Renew', command: ['bash', 'renew.sh'], cwd: folder } })).json().item;
 
     test('a chat can post a script but cannot run it', async () => {
@@ -1527,17 +1566,17 @@ describe('scripts', () => {
 describe('online sync', () => {
   const cloud = fakeCloud();
   const home = tempDir();
-  const previousHome = process.env.ASKITO_HOME;
+  const previousHome = process.env.ASKPLUS_HOME;
   const stores = [];
 
   before(async () => {
     await cloud.start();
-    process.env.ASKITO_HOME = home;
+    process.env.ASKPLUS_HOME = home;
   });
 
   after(() => {
-    if (previousHome === undefined) delete process.env.ASKITO_HOME;
-    else process.env.ASKITO_HOME = previousHome;
+    if (previousHome === undefined) delete process.env.ASKPLUS_HOME;
+    else process.env.ASKPLUS_HOME = previousHome;
     for (const s of stores) clearTimeout(s.timer);
     cloud.server.closeAllConnections();
     cloud.server.close();
@@ -1557,7 +1596,7 @@ describe('online sync', () => {
   describe('login and logout from the command line', () => {
     const loginHome = tempDir();
     const fakeHome = tempDir();
-    const env = { ...process.env, HOME: fakeHome, USERPROFILE: fakeHome, ASKITO_HOME: loginHome, ASKITO_PORT: '45996', ASKITO_NO_NOTIFY: '1', PATH: path.dirname(process.execPath) };
+    const env = { ...process.env, HOME: fakeHome, USERPROFILE: fakeHome, ASKPLUS_HOME: loginHome, ASKPLUS_PORT: '45996', ASKPLUS_NO_NOTIFY: '1', PATH: path.dirname(process.execPath) };
     const cli = (...args) => run(process.execPath, [BIN, ...args], { env, cwd: fakeHome });
     const statusText = () => cli('status').then((r) => r.stdout, (err) => err.stdout);
 
@@ -1587,7 +1626,7 @@ describe('online sync', () => {
     });
 
     test('a plain http server other than this machine is refused', async () => {
-      await assert.rejects(cli('login', '--server', 'http://askito.example'), /must start with https/);
+      await assert.rejects(cli('login', '--server', 'http://askplus.example'), /must start with https/);
     });
   });
 
@@ -1706,7 +1745,7 @@ describe('online sync', () => {
     async function serveWithSpy(serveHome, port) {
       const log = path.join(dir, `net-${port}.log`);
       const child = spawn(process.execPath, ['--import', pathToFileURL(spy).href, BIN, 'serve'], {
-        env: { ...process.env, ASKITO_HOME: serveHome, ASKITO_PORT: String(port), ASKITO_NO_NOTIFY: '1', SPY_LOG: log },
+        env: { ...process.env, ASKPLUS_HOME: serveHome, ASKPLUS_PORT: String(port), ASKPLUS_NO_NOTIFY: '1', SPY_LOG: log },
         stdio: 'ignore',
       });
       for (let i = 0; i < 50; i += 1) {

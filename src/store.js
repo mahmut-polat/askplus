@@ -172,7 +172,7 @@ export class Store extends EventEmitter {
     this.numberItems();
     // A script cannot outlive the inbox that ran it.
     for (const item of this.items.values()) {
-      if (item.run?.state === 'running') this.finishRun(item.id, { error: 'askito stopped while the script ran' });
+      if (item.run?.state === 'running') this.finishRun(item.id, { error: 'askplus stopped while the script ran' });
     }
   }
 
@@ -409,7 +409,7 @@ export class Store extends EventEmitter {
     return item;
   }
 
-  // askito itself handed the answer to a chat. It is not the chat's report,
+  // askplus itself handed the answer to a chat. It is not the chat's report,
   // and the answer still counts as not collected until the chat collects it.
   handover(id, note) {
     const item = this.get(id);
@@ -443,7 +443,7 @@ export class Store extends EventEmitter {
       lastSeen: new Date(now).toISOString(),
     });
     // The app renames a chat after its first turns. Items it posted earlier,
-    // including ones from before askito knew the name, follow the sidebar.
+    // including ones from before askplus knew the name, follow the sidebar.
     for (const item of this.items.values()) {
       if (item.sessionId !== id) continue;
       const title = place.chatTitle && item.chatTitle !== place.chatTitle;

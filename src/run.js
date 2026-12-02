@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 
-// A script may run this long before askito stops it.
+// A script may run this long before askplus stops it.
 export const RUN_LIMIT_MS = 60 * 60 * 1000;
 
 // Runs a script item's command with no shell, so nothing in it is expanded or
@@ -31,7 +31,7 @@ export function startScript({ command, cwd }, { onOutput, onExit, limitMs = RUN_
   child.on('close', (exitCode, signal) => end({ exitCode, signal }));
 
   timer = setTimeout(() => {
-    onOutput(`\naskito stopped the script after ${Math.round(limitMs / 60000)} minutes.\n`);
+    onOutput(`\naskplus stopped the script after ${Math.round(limitMs / 60000)} minutes.\n`);
     child.kill();
   }, limitMs);
   timer.unref?.();

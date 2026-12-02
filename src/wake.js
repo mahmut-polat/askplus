@@ -1,7 +1,7 @@
 // Waking a chat when the person answers. A chat that is open in the Claude
-// desktop app is woken by the askito panel inside it, which sends the answer
+// desktop app is woken by the askplus panel inside it, which sends the answer
 // in as a prompt. When nothing from that chat has been seen for a while (the
-// chat was closed, or it has no panel), askito continues the chat itself with
+// chat was closed, or it has no panel), askplus continues the chat itself with
 // the Claude CLI: `claude --resume <session> -p <prompt>` in the chat's
 // folder. With no session to resume it starts a new one there.
 import { spawn } from 'node:child_process';
@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 // How long after an answer a chat has to collect it, or show it is open,
-// before askito continues it.
+// before askplus continues it.
 export const WAKE_GRACE_MS = 20_000;
 // A panel polls every few seconds; a chat whose panel went quiet for this
 // long is treated as closed.
@@ -29,13 +29,13 @@ export function answerLine(item) {
 export function wakePrompt(item, { resumed = true } = {}) {
   const ref = item.number ? `#${item.number}` : item.id;
   const lines = [
-    `askito ${ref} "${item.title}" was answered: ${answerLine(item)}.`,
+    `askplus ${ref} "${item.title}" was answered: ${answerLine(item)}.`,
   ];
   if (resumed) {
-    lines.push(`Collect it with \`~/.askito/bin/askito wait ${item.number ?? item.id}\`, then carry on with the work it was for.`);
+    lines.push(`Collect it with \`~/.askplus/bin/askplus wait ${item.number ?? item.id}\`, then carry on with the work it was for.`);
   } else {
     lines.push(
-      `The chat that asked is closed, so this is a new chat in project "${item.project}". First claim it with \`~/.askito/bin/askito claim ${item.number ?? item.id}\`. \`~/.askito/bin/askito wait ${item.number ?? item.id} --json\` shows the question, its context and the answer. Finish the work it was for.`,
+      `The chat that asked is closed, so this is a new chat in project "${item.project}". First claim it with \`~/.askplus/bin/askplus claim ${item.number ?? item.id}\`. \`~/.askplus/bin/askplus wait ${item.number ?? item.id} --json\` shows the question, its context and the answer. Finish the work it was for.`,
     );
   }
   return lines.join('\n');
@@ -60,7 +60,7 @@ export function findTranscript(sessionId, home = os.homedir()) {
 
 export function findClaude(env = process.env, home = os.homedir()) {
   const candidates = [
-    env.ASKITO_CLAUDE,
+    env.ASKPLUS_CLAUDE,
     ...(env.PATH ?? '').split(path.delimiter).filter(Boolean).map((dir) => path.join(dir, 'claude')),
     path.join(home, '.local', 'bin', 'claude'),
     path.join(home, '.claude', 'local', 'claude'),
@@ -86,7 +86,7 @@ export function wakeCommand(item, { transcript, claude, home = os.homedir() }) {
   return { command: claude, args, cwd, resumed };
 }
 
-// Starts the chat in the background. Its output goes to a log in askito's home.
+// Starts the chat in the background. Its output goes to a log in askplus's home.
 export function startChat(item, { logDir, env = process.env } = {}) {
   const plan = wakeCommand(item, { transcript: findTranscript(item.sessionId), claude: findClaude(env) });
   if (!plan) return null;
@@ -94,7 +94,7 @@ export function startChat(item, { logDir, env = process.env } = {}) {
   const log = path.join(logDir, `wake-${item.number ?? item.id}-${Date.now()}.log`);
   const out = fs.openSync(log, 'a');
   // The new chat must not think it is still inside the chat that ran the server.
-  const childEnv = Object.fromEntries(Object.entries(env).filter(([key]) => !key.startsWith('CLAUDE_CODE_') && key !== 'ASKITO_SESSION'));
+  const childEnv = Object.fromEntries(Object.entries(env).filter(([key]) => !key.startsWith('CLAUDE_CODE_') && key !== 'ASKPLUS_SESSION'));
   const child = spawn(plan.command, plan.args, { cwd: plan.cwd, env: childEnv, detached: true, stdio: ['ignore', out, out] });
   child.on('error', () => {});
   child.unref();

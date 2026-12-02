@@ -16,54 +16,54 @@ import { rulesBlock, runSetup, runUninstall, setWritingLanguage, WRITING_LANGUAG
 const EXIT_DISMISSED = 3;
 const EXIT_TIMEOUT = 4;
 
-const HELP = `askito ${VERSION}: one local inbox for every question your AI chats need to ask you.
+const HELP = `askplus ${VERSION}: one local inbox for every question your AI chats need to ask you.
 
 Set up
-  askito setup [--tools claude,codex,...] [--dry-run]
-  askito uninstall [--purge]
-  askito instructions             Print the rules to paste into any other AI tool
-  askito open [N] [--url]         Open the inbox in your browser (on item #N), or print its link
-  askito status | start | stop
-  askito alias "Name" [path]      Show a repository under a friendlier project name
-  askito language [en|tr|de|...]  Show or set the language agents write questions in
+  askplus setup [--tools claude,codex,...] [--dry-run]
+  askplus uninstall [--purge]
+  askplus instructions             Print the rules to paste into any other AI tool
+  askplus open [N] [--url]         Open the inbox in your browser (on item #N), or print its link
+  askplus status | start | stop
+  askplus alias "Name" [path]      Show a repository under a friendlier project name
+  askplus language [en|tr|de|...]  Show or set the language agents write questions in
 
 Online access (optional)
-  askito login [--server URL]     Pair this computer with askito.net to answer from any device
-  askito logout                   Unpair it and stop syncing
+  askplus login [--server URL]     Pair this computer with askito.net to answer from any device
+  askplus logout                   Unpair it and stop syncing
 
 For agents
-  askito ask "Title" [options]    Post a question
-  askito approve "Title" --yes "Yes, delete" --no "No, keep it" [...]
+  askplus ask "Title" [options]    Post a question
+  askplus approve "Title" --yes "Yes, delete" --no "No, keep it" [...]
                                    Post an approve-or-reject request. --yes and --no
                                    name the two buttons in words that answer the title
-  askito task "Title" [...]       Post something only the human can do
+  askplus task "Title" [...]       Post something only the human can do
     --body TEXT  --body-file FILE (- reads stdin)
     --option "Label" or "Label::Description" (repeat)
     --recommend N  --multi  --urgent
     --project NAME  --chat NAME  --key STABLE_ID
     --wait  --timeout SECONDS  --json
-  askito script "Title" [--cwd DIR] [--chat NAME] [--wait] -- program args...
+  askplus script "Title" [--cwd DIR] [--chat NAME] [--wait] -- program args...
                                    Show the user a script they run with one click in the inbox.
                                    Put the same command in your chat too. The output and exit
                                    code come back through wait. No shell: no pipes or &&.
-  askito wait ID... [--all] [--timeout SECONDS] [--json]
-  askito pickup [--project NAME] [--chat NAME] [--json]
-  askito ack ID
-  askito reply ID "Follow-up text"
-  askito claim ID                  Take over an answer no chat is following
-  askito progress ID "What you are doing"
-  askito done ID "What you did"
-  askito list [--status open|answered|done|dismissed] [--project NAME] [--json]
+  askplus wait ID... [--all] [--timeout SECONDS] [--json]
+  askplus pickup [--project NAME] [--chat NAME] [--json]
+  askplus ack ID
+  askplus reply ID "Follow-up text"
+  askplus claim ID                  Take over an answer no chat is following
+  askplus progress ID "What you are doing"
+  askplus done ID "What you did"
+  askplus list [--status open|answered|done|dismissed] [--project NAME] [--json]
 
 Links (published artifacts, reports, previews the user opens again)
-  askito link "Title" URL|FILE [--body TEXT] [--project NAME] [--account NAME]
+  askplus link "Title" URL|FILE [--body TEXT] [--project NAME] [--account NAME]
                                    A file lands in the Files tab, where a click opens it or its folder
-  askito links [--project NAME] [--removed] [--json]
-  askito links import FILE         Add every address in a Markdown table
-  askito unlink ID|URL
+  askplus links [--project NAME] [--removed] [--json]
+  askplus links import FILE         Add every address in a Markdown table
+  askplus unlink ID|URL
 
 ID is the item's number, such as 42 (the inbox shows it as #42). Tell the user
-about an item as: askito #42 "Title", with the link that ask and wait print.
+about an item as: askplus #42 "Title", with the link that ask and wait print.
 
 Exit codes for --wait and wait: 0 answered, 3 removed by the human, 4 timed out.
 `;
@@ -129,7 +129,7 @@ function linkTarget(target) {
 const VERB = { question: 'ask', approval: 'approve', task: 'task', script: 'script' };
 
 async function post(kind, title, values, command) {
-  if (!title) throw new Error(`a title is required. Example: askito ${VERB[kind]} "What should happen?"`);
+  if (!title) throw new Error(`a title is required. Example: askplus ${VERB[kind]} "What should happen?"`);
   const context = detectContext();
   const { item } = await api('POST', '/api/items', {
     kind,
@@ -149,7 +149,7 @@ async function post(kind, title, values, command) {
     cwd: kind === 'script' && values.cwd ? path.resolve(values.cwd) : context.cwd,
     sessionId: context.session,
   });
-  // stdout carries only the number, so ID=$(askito ask ...) keeps working; the
+  // stdout carries only the number, so ID=$(askplus ask ...) keeps working; the
   // line to show the user goes to stderr.
   if (!values.json) console.error(`${itemRef(item)} ${itemLink(item)}`);
   if (!values.wait) {
@@ -239,7 +239,7 @@ export async function main(argv) {
     }
     case 'open': {
       await ensureServer();
-      // askito open 42 opens the page on item #42.
+      // askplus open 42 opens the page on item #42.
       const target = rest[0]?.replace(/^#/, '');
       const url = `${inboxUrl()}${target ? `#${encodeURIComponent(target)}` : ''}`;
       // The link holds the browser secret, so it stays out of agent transcripts by default.
@@ -253,7 +253,7 @@ export async function main(argv) {
     }
     case 'alias': {
       const [name, target] = rest;
-      if (!name) throw new Error('usage: askito alias "Project name" [path]');
+      if (!name) throw new Error('usage: askplus alias "Project name" [path]');
       const root = detectContext(target ?? process.cwd()).root;
       const config = readConfig();
       writeConfig({ ...config, aliases: { ...config.aliases, [root]: name } });
@@ -270,11 +270,11 @@ export async function main(argv) {
       // Everything after -- is the command, passed on word for word.
       const split = argv.indexOf('--');
       const program = split === -1 ? [] : argv.slice(split + 1);
-      if (!program.length) throw new Error('usage: askito script "Title" [--cwd DIR] -- program args...');
+      if (!program.length) throw new Error('usage: askplus script "Title" [--cwd DIR] -- program args...');
       return post('script', rest.length > program.length ? rest[0] : undefined, values, program);
     }
     case 'wait':
-      if (!rest.length) throw new Error('usage: askito wait ID...');
+      if (!rest.length) throw new Error('usage: askplus wait ID...');
       return outputResult(await waitForItems(rest, { timeoutSeconds: Number(values.timeout ?? 0), all: values.all }), values);
     case 'pickup': {
       const query = new URLSearchParams({ project: values.project ?? detectContext().project });
@@ -293,7 +293,7 @@ export async function main(argv) {
     }
     case 'link': {
       const [title, target] = rest;
-      if (!title || !target) throw new Error('usage: askito link "Title" https://claude.ai/artifact/...  or  askito link "Title" ~/path/to/file.pdf');
+      if (!title || !target) throw new Error('usage: askplus link "Title" https://claude.ai/artifact/...  or  askplus link "Title" ~/path/to/file.pdf');
       const here = detectContext();
       const { link } = await api('POST', '/api/links', {
         title,
@@ -309,7 +309,7 @@ export async function main(argv) {
     }
     case 'links': {
       if (rest[0] === 'import') {
-        if (!rest[1]) throw new Error('usage: askito links import FILE');
+        if (!rest[1]) throw new Error('usage: askplus links import FILE');
         const rows = parseLinkTable(fs.readFileSync(rest[1], 'utf8'));
         let added = 0;
         for (const row of rows) {
@@ -327,7 +327,7 @@ export async function main(argv) {
       return 0;
     }
     case 'unlink': {
-      if (!rest[0]) throw new Error('usage: askito unlink ID|URL');
+      if (!rest[0]) throw new Error('usage: askplus unlink ID|URL');
       const { links } = await api('GET', '/api/links');
       const target = links.find((l) => l.id === rest[0] || l.url === rest[0] || l.path === rest[0]);
       if (!target) throw new Error(`no link ${rest[0]}`);
@@ -339,7 +339,7 @@ export async function main(argv) {
       await api('POST', `/api/items/${encodeURIComponent(rest[0])}/ack`, {});
       return 0;
     case 'reply':
-      if (!rest[1]) throw new Error('usage: askito reply ID "Follow-up text"');
+      if (!rest[1]) throw new Error('usage: askplus reply ID "Follow-up text"');
       await api('POST', `/api/items/${encodeURIComponent(rest[0])}/reply`, { text: rest[1] });
       return 0;
     case 'claim': {
@@ -349,14 +349,14 @@ export async function main(argv) {
       return 0;
     }
     case 'progress':
-      if (!rest[1]) throw new Error('usage: askito progress ID "What you are doing"');
+      if (!rest[1]) throw new Error('usage: askplus progress ID "What you are doing"');
       await api('POST', `/api/items/${encodeURIComponent(rest[0])}/progress`, { text: rest[1] });
       return 0;
     case 'done':
-      if (!rest[1]) throw new Error('say what happened: askito done ID "What you did"');
+      if (!rest[1]) throw new Error('say what happened: askplus done ID "What you did"');
       await api('POST', `/api/items/${encodeURIComponent(rest[0])}/done`, { note: rest[1] });
       return 0;
     default:
-      throw new Error(`unknown command "${command}". Run: askito --help`);
+      throw new Error(`unknown command "${command}". Run: askplus --help`);
   }
 }

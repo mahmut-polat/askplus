@@ -9,9 +9,9 @@ const cwdField = { type: 'string', description: 'Absolute path of your working d
 
 const TOOLS = [
   {
-    name: 'askito_ask',
+    name: 'askplus_ask',
     description:
-      'Put a question, an approval request or a task for the human into their inbox instead of asking in chat. Write title and body so they make sense with no chat history. Returns the number of the item (its id) and a link; tell the user about it as askito #42 "Title" with that link. Then call askito_wait, or carry on with other work and call askito_pickup later.',
+      'Put a question, an approval request or a task for the human into their inbox instead of asking in chat. Write title and body so they make sense with no chat history. Returns the number of the item (its id) and a link; tell the user about it as askplus #42 "Title" with that link. Then call askplus_wait, or carry on with other work and call askplus_pickup later.',
     inputSchema: {
       type: 'object',
       required: ['title'],
@@ -36,9 +36,9 @@ const TOOLS = [
     },
   },
   {
-    name: 'askito_script',
+    name: 'askplus_script',
     description:
-      'Put a script the human has to run into their inbox, where one click runs it and shows its output. Always write the same command in your chat as well, in a bash code block. In the chat, say only that the script is waiting, with the askito #N line; never copy the command into a task. The command runs with no shell, so no pipes, && or redirects: name a script file instead. askito_wait returns the output and exit code once it has run.',
+      'Put a script the human has to run into their inbox, where one click runs it and shows its output. Always write the same command in your chat as well, in a bash code block. In the chat, say only that the script is waiting, with the askplus #N line; never copy the command into a task. The command runs with no shell, so no pipes, && or redirects: name a script file instead. askplus_wait returns the output and exit code once it has run.',
     inputSchema: {
       type: 'object',
       required: ['title', 'command', 'cwd'],
@@ -54,7 +54,7 @@ const TOOLS = [
     },
   },
   {
-    name: 'askito_wait',
+    name: 'askplus_wait',
     description: 'Wait for answers to inbox items. Returns PENDING if nothing arrived in timeout_seconds. On PENDING, call it again.',
     inputSchema: {
       type: 'object',
@@ -66,17 +66,17 @@ const TOOLS = [
     },
   },
   {
-    name: 'askito_pickup',
-    description: 'List answers from the human that no chat has collected yet in this project. Call at the start of a session. Then call askito_ack on the ones that belong to your work.',
+    name: 'askplus_pickup',
+    description: 'List answers from the human that no chat has collected yet in this project. Call at the start of a session. Then call askplus_ack on the ones that belong to your work.',
     inputSchema: { type: 'object', properties: { project: { type: 'string' }, chat: { type: 'string' }, cwd: cwdField } },
   },
   {
-    name: 'askito_ack',
+    name: 'askplus_ack',
     description: 'Mark an answered item as received by you, so other chats do not pick it up.',
     inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
   },
   {
-    name: 'askito_reply',
+    name: 'askplus_reply',
     description: 'Send a follow-up on an item. It goes back to waiting for the human.',
     inputSchema: {
       type: 'object',
@@ -90,22 +90,22 @@ const TOOLS = [
     },
   },
   {
-    name: 'askito_claim',
-    description: 'Take over an answer no chat is following in this project, so the work does not get stuck. Then report with askito_progress and askito_done.',
+    name: 'askplus_claim',
+    description: 'Take over an answer no chat is following in this project, so the work does not get stuck. Then report with askplus_progress and askplus_done.',
     inputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' }, cwd: cwdField } },
   },
   {
-    name: 'askito_progress',
+    name: 'askplus_progress',
     description: 'Tell the human what you are doing about their answer. Call it as soon as you start acting on an answer, and again on long work.',
     inputSchema: { type: 'object', required: ['id', 'text'], properties: { id: { type: 'string' }, text: { type: 'string', description: 'One line on what you are doing.' } } },
   },
   {
-    name: 'askito_done',
+    name: 'askplus_done',
     description: 'Close an item after you have acted on the answer, or withdraw it if it is no longer needed.',
     inputSchema: { type: 'object', required: ['id', 'note'], properties: { id: { type: 'string' }, note: { type: 'string', description: 'One line on what you did. The human reads this as the result.' } } },
   },
   {
-    name: 'askito_link',
+    name: 'askplus_link',
     description:
       'Add something the human will want to open again to their inbox: a web page (published artifact, report, preview, shared document) goes to the Links tab, a file on this computer (video, PDF, Markdown report, image) goes to the Files tab, where a click opens it or its folder. Call it every time you publish, update or produce one. The same address or path again updates its entry.',
     inputSchema: {
@@ -124,7 +124,7 @@ const TOOLS = [
 ];
 
 const handlers = {
-  async askito_ask(args) {
+  async askplus_ask(args) {
     const context = detectContext(args.cwd || process.cwd());
     const { item } = await api('POST', '/api/items', {
       ...args,
@@ -138,9 +138,9 @@ const handlers = {
       sessionId: context.session,
     });
     const id = item.number ?? item.id;
-    return `Posted to the inbox. id: ${id}\nTell the user in chat: ${itemRef(item)} ${itemLink(item)}\nCall askito_wait with this id to get the answer.`;
+    return `Posted to the inbox. id: ${id}\nTell the user in chat: ${itemRef(item)} ${itemLink(item)}\nCall askplus_wait with this id to get the answer.`;
   },
-  async askito_script(args) {
+  async askplus_script(args) {
     const context = detectContext(args.cwd || process.cwd());
     const { item } = await api('POST', '/api/items', {
       kind: 'script',
@@ -158,45 +158,45 @@ const handlers = {
       sessionId: context.session,
     });
     const id = item.number ?? item.id;
-    return `Posted to the inbox. id: ${id}\nTell the user in chat: the script is waiting, ${itemRef(item)} ${itemLink(item)}\nShow the same command in your chat as a bash code block too. Call askito_wait with this id to get the output and exit code.`;
+    return `Posted to the inbox. id: ${id}\nTell the user in chat: the script is waiting, ${itemRef(item)} ${itemLink(item)}\nShow the same command in your chat as a bash code block too. Call askplus_wait with this id to get the output and exit code.`;
   },
-  async askito_wait({ ids, timeout_seconds: seconds = 50 }) {
+  async askplus_wait({ ids, timeout_seconds: seconds = 50 }) {
     if (!Array.isArray(ids) || !ids.length) throw new Error('ids is required');
     const timeoutSeconds = Math.max(1, Math.min(Number(seconds) || 50, MAX_WAIT));
     const result = await waitForItems(ids, { timeoutSeconds });
-    if (!result.ready.length) return `PENDING: the human has not answered ${ids.join(', ')}. Call askito_wait again.`;
+    if (!result.ready.length) return `PENDING: the human has not answered ${ids.join(', ')}. Call askplus_wait again.`;
     return result.ready.map(formatItem).join('\n\n');
   },
-  async askito_pickup(args) {
+  async askplus_pickup(args) {
     const context = detectContext(args.cwd || process.cwd());
     const query = new URLSearchParams({ project: args.project || context.project });
     if (args.chat) query.set('chat', args.chat);
     const { items } = await api('GET', `/api/pickup?${query}`);
     return items.length ? items.map(formatItem).join('\n\n') : 'No uncollected answers.';
   },
-  async askito_ack({ id }) {
+  async askplus_ack({ id }) {
     await api('POST', `/api/items/${encodeURIComponent(id)}/ack`, {});
     return `Received ${id}.`;
   },
-  async askito_reply({ id, ...body }) {
+  async askplus_reply({ id, ...body }) {
     await api('POST', `/api/items/${encodeURIComponent(id)}/reply`, body);
-    return `Sent. ${id} is waiting for the human again. Call askito_wait.`;
+    return `Sent. ${id} is waiting for the human again. Call askplus_wait.`;
   },
-  async askito_claim({ id, cwd }) {
+  async askplus_claim({ id, cwd }) {
     const here = detectContext(cwd || process.cwd());
     const { item } = await api('POST', `/api/items/${encodeURIComponent(id)}/claim`, { sessionId: here.session ?? `mcp-${process.pid}`, chat: here.chat, agent: here.agent });
     return formatItem(item);
   },
-  async askito_progress({ id, text }) {
+  async askplus_progress({ id, text }) {
     await api('POST', `/api/items/${encodeURIComponent(id)}/progress`, { text });
     return `Reported on ${id}.`;
   },
-  async askito_link({ cwd, ...args }) {
+  async askplus_link({ cwd, ...args }) {
     const here = detectContext(cwd || process.cwd());
     const { link } = await api('POST', '/api/links', { ...args, project: args.project || here.project, chat: here.chat, sessionId: here.session });
     return `${link.updated ? 'Updated' : 'Added'} in the ${link.path ? 'Files' : 'Links'} tab: ${link.title}`;
   },
-  async askito_done({ id, note }) {
+  async askplus_done({ id, note }) {
     await api('POST', `/api/items/${encodeURIComponent(id)}/done`, { note });
     return `Closed ${id}.`;
   },
@@ -208,8 +208,8 @@ async function handle(message) {
     return {
       protocolVersion: params?.protocolVersion ?? '2025-06-18',
       capabilities: { tools: {} },
-      serverInfo: { name: 'askito', version: VERSION },
-      instructions: 'Use askito_ask for any question, approval or task for the human, instead of asking in chat. Then askito_wait for the answer. For a script the human must run, show the command in chat and post it with askito_script, which gives them a Run button.',
+      serverInfo: { name: 'askplus', version: VERSION },
+      instructions: 'Use askplus_ask for any question, approval or task for the human, instead of asking in chat. Then askplus_wait for the answer. For a script the human must run, show the command in chat and post it with askplus_script, which gives them a Run button.',
     };
   }
   if (method === 'ping') return {};
@@ -220,7 +220,7 @@ async function handle(message) {
     try {
       return { content: [{ type: 'text', text: await handler(params.arguments ?? {}) }] };
     } catch (err) {
-      return { content: [{ type: 'text', text: `askito error: ${err.message}` }], isError: true };
+      return { content: [{ type: 'text', text: `askplus error: ${err.message}` }], isError: true };
     }
   }
   throw Object.assign(new Error(`Method not found: ${method}`), { rpcCode: -32601 });

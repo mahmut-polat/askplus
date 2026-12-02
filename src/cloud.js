@@ -1,6 +1,6 @@
 // Optional sync with askito.net. Nothing here runs, and no request leaves the
-// machine, until `askito login` has stored a device token in cloud.json.
-// The contract is docs/SYNC.md in the askito-cloud repository.
+// machine, until `askplus login` has stored a device token in cloud.json.
+// The contract is docs/SYNC.md in the askplus-cloud repository.
 import fs from 'node:fs';
 import os from 'node:os';
 import { ensureHome, filePath } from './paths.js';
@@ -104,7 +104,7 @@ export async function login({ server = DEFAULT_SERVER, name = os.hostname(), pri
   const origin = serverOrigin(server);
   const deviceName = (name || 'computer').slice(0, 100);
   const { body: start } = await cloudRequest(origin, 'POST', '/api/pair/start', { body: { name: deviceName } }).catch((err) => {
-    if (err.status === 429) throw new Error('too many attempts. Wait a few minutes and run askito login again');
+    if (err.status === 429) throw new Error('too many attempts. Wait a few minutes and run askplus login again');
     throw err;
   });
   onCode({ userCode: start.userCode, verifyUrl: start.verifyUrl, expiresIn: start.expiresIn });
@@ -122,7 +122,7 @@ export async function login({ server = DEFAULT_SERVER, name = os.hostname(), pri
       result = await cloudRequest(origin, 'POST', '/api/pair/poll', { body: { deviceCode: start.deviceCode } });
     } catch (err) {
       if (err.status === 403) throw new Error('the request was denied on the website');
-      if (err.status === 404) throw new Error('the code expired. Run askito login again');
+      if (err.status === 404) throw new Error('the code expired. Run askplus login again');
       if (err.status === 429) await wait(RATE_LIMIT_MS);
       continue;
     }
@@ -135,7 +135,7 @@ export async function login({ server = DEFAULT_SERVER, name = os.hostname(), pri
       return { server: origin, email };
     }
   }
-  throw new Error('the code expired. Run askito login again');
+  throw new Error('the code expired. Run askplus login again');
 }
 
 // The local token is deleted even when the server cannot be reached.
@@ -267,7 +267,7 @@ export function toCloudItem(item) {
 }
 
 export class Sync {
-  constructor({ store, intervalMs = INTERVAL_MS, log = (line) => process.stderr.write(`askito sync: ${line}\n`) }) {
+  constructor({ store, intervalMs = INTERVAL_MS, log = (line) => process.stderr.write(`askplus sync: ${line}\n`) }) {
     this.store = store;
     this.intervalMs = intervalMs;
     this.log = log;
@@ -335,7 +335,7 @@ export class Sync {
   failed(err) {
     if (!this.cloud) return null;
     if (err.status === 401) {
-      this.log('the server no longer accepts this computer. Sync is off until askito login');
+      this.log('the server no longer accepts this computer. Sync is off until askplus login');
       forgetCloud();
       writePrivate(STATE_FILE, { lastError: 'signed out by the server', lastErrorAt: new Date().toISOString() });
       this.stop();

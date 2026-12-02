@@ -2,7 +2,7 @@
 // textContent only and never assigns innerHTML.
 
 const LANGUAGES = { en: 'English', tr: 'Türkçe' };
-const LANGUAGE_KEY = 'askito.ui-language';
+const LANGUAGE_KEY = 'askplus.ui-language';
 const TABS = [
   { id: 'waiting', status: 'open', label: 'tabWaiting', head: 'headWaiting', empty: 'emptyWaiting' },
   { id: 'later', status: 'open', later: true, label: 'tabLater', head: 'headLater', empty: 'emptyLater' },
@@ -1172,7 +1172,7 @@ function renderSide() {
       ),
     );
   const names = [...counts.keys()].sort((a, b) => counts.get(b) - counts.get(a) || a.localeCompare(b, language));
-  const theme = storage.get('askito.theme') ?? 'auto';
+  const theme = storage.get('askplus.theme') ?? 'auto';
   return h(
     'aside',
     { class: 'side' },
@@ -1210,7 +1210,7 @@ function renderSide() {
           'select',
           {
             onchange: (event) => {
-              storage.set('askito.theme', event.target.value);
+              storage.set('askplus.theme', event.target.value);
               applyTheme(event.target.value);
             },
           },
@@ -1309,7 +1309,7 @@ function renderMain() {
           'aria-label': t('sortLabel'),
           onchange: (event) => {
             state.sort = event.target.value;
-            storage.set('askito.sort', state.sort);
+            storage.set('askplus.sort', state.sort);
             render();
           },
         },
@@ -1387,7 +1387,7 @@ function openItem(ref) {
   return true;
 }
 
-// http://askito.localhost:4517/#42 opens item #42.
+// http://askplus.localhost:4517/#42 opens item #42.
 function openFromAddress() {
   const ref = decodeURIComponent(location.hash.slice(1));
   if (ref && openItem(ref)) history.replaceState(null, '', location.pathname + location.search);
@@ -1413,9 +1413,9 @@ document.addEventListener('keydown', (event) => {
 });
 
 async function start() {
-  applyTheme(storage.get('askito.theme') ?? 'auto');
-  state.sort = storage.get('askito.sort') ?? 'newest';
-  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyTheme(storage.get('askito.theme') ?? 'auto'));
+  applyTheme(storage.get('askplus.theme') ?? 'auto');
+  state.sort = storage.get('askplus.sort') ?? 'newest';
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyTheme(storage.get('askplus.theme') ?? 'auto'));
   // English unless the person picks another language here. The browser's own
   // language is not a choice; the key is new so an older pick does not stick.
   await loadLanguage(storage.get(LANGUAGE_KEY) ?? 'en');

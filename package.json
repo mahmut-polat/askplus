@@ -1,11 +1,11 @@
 {
-  "name": "askito",
+  "name": "askplus",
   "version": "0.1.0",
   "description": "One local inbox for every question your AI coding chats need to ask you.",
   "license": "MIT",
   "type": "module",
   "bin": {
-    "askito": "bin/askito.js"
+    "askplus": "bin/askplus.js"
   },
   "files": [
     "bin",
@@ -23,11 +23,11 @@
     "node": ">=20"
   },
   "scripts": {
-    "test": "node --test --test-concurrency=1 --test-timeout=60000 test/askito.test.js"
+    "test": "node --test --test-concurrency=1 --test-timeout=60000 test/askplus.test.js"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/mahmut-polat/askito.git"
+    "url": "git+https://github.com/mahmut-polat/askplus.git"
   },
   "keywords": [
     "mcp",

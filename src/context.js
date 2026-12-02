@@ -13,7 +13,7 @@ function git(cwd, ...args) {
 }
 
 function detectAgent(env) {
-  if (env.ASKITO_AGENT) return env.ASKITO_AGENT;
+  if (env.ASKPLUS_AGENT) return env.ASKPLUS_AGENT;
   if (env.CLAUDECODE) return 'claude-code';
   if (env.CODEX_HOME || env.CODEX_SANDBOX || env.CODEX_THREAD_ID) return 'codex';
   if (env.CURSOR_TRACE_ID || env.CURSOR_AGENT) return 'cursor';
@@ -61,13 +61,13 @@ export function detectContext(cwd = process.cwd(), env = process.env) {
   const branch = root ? git(cwd, 'rev-parse', '--abbrev-ref', 'HEAD') : null;
   const desktop = desktopChat(env);
   return {
-    project: env.ASKITO_PROJECT || aliases[root ?? cwd] || path.basename(root ?? cwd),
-    chat: env.ASKITO_CHAT || desktop.chatTitle || (branch && !['main', 'master', 'HEAD'].includes(branch) ? branch : null),
+    project: env.ASKPLUS_PROJECT || aliases[root ?? cwd] || path.basename(root ?? cwd),
+    chat: env.ASKPLUS_CHAT || desktop.chatTitle || (branch && !['main', 'master', 'HEAD'].includes(branch) ? branch : null),
     chatTitle: desktop.chatTitle ?? null,
     chatLink: desktop.chatLink ?? null,
     account: desktop.account ?? null,
     agent: detectAgent(env),
-    session: env.ASKITO_SESSION || env.CLAUDE_CODE_SESSION_ID || env.CODEX_THREAD_ID || null,
+    session: env.ASKPLUS_SESSION || env.CLAUDE_CODE_SESSION_ID || env.CODEX_THREAD_ID || null,
     cwd,
     root: root ?? cwd,
   };

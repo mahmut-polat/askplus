@@ -54,7 +54,7 @@ export type Catalog = Record<string, string>
 
 declare module 'claude-code' {
   interface PluginState {
-    'askito-panel': {
+    'askplus-panel': {
       items: Shaped<InboxItem[]>
       selected: Shaped<string | null>
       plainText: Shaped<string | null>

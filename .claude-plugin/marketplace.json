@@ -1,10 +1,10 @@
 {
-  "name": "askito",
+  "name": "askplus",
   "owner": { "name": "Mahmut Polat" },
   "plugins": [
     {
-      "name": "askito-panel",
-      "source": "./plugins/askito-panel",
+      "name": "askplus-panel",
+      "source": "./plugins/askplus-panel",
       "description": "ask++: the inbox in a panel beside the chat, with its answer controls."
     }
   ]

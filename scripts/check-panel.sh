@@ -3,7 +3,7 @@
 # Usage: bash scripts/check-panel.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
-claude plugin validate plugins/askito-panel
-if compgen -G "plugins/askito-panel/hooks/*.test.ts*" > /dev/null; then
-  claude plugin test plugins/askito-panel
+claude plugin validate plugins/askplus-panel
+if compgen -G "plugins/askplus-panel/hooks/*.test.ts*" > /dev/null; then
+  claude plugin test plugins/askplus-panel
 fi

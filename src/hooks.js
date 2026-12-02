@@ -8,7 +8,7 @@ const BLOCK = 2;
 // Read on every hook run, so a language picked on the page reaches open chats at once.
 const RULE = localize(
   [
-    'askito is running. Every question, decision, approval or job for the user goes to the inbox with `~/.askito/bin/askito ask|approve|task "Title" --body "Context" --wait` or the askito_* MCP tools. Do not ask in the chat.',
+    'askplus is running. Every question, decision, approval or job for the user goes to the inbox with `~/.askplus/bin/askplus ask|approve|task "Title" --body "Context" --wait` or the askplus_* MCP tools. Do not ask in the chat.',
     writingLanguageRule(),
   ]
     .filter(Boolean)
@@ -83,12 +83,12 @@ async function followUps(input) {
   if (uncollected.length) parts.push(`The user answered. Act on these and ack them:\n\n${uncollected.map(formatItem).join('\n\n')}`);
   if (unreported.length) {
     parts.push(
-      localize(`You received these answers and the user cannot see what you did about them. Run \`~/.askito/bin/askito progress ID "what you are doing"\` now and \`~/.askito/bin/askito done ID "what you did"\` when finished:\n\n${unreported.map(formatItem).join('\n\n')}`),
+      localize(`You received these answers and the user cannot see what you did about them. Run \`~/.askplus/bin/askplus progress ID "what you are doing"\` now and \`~/.askplus/bin/askplus done ID "what you did"\` when finished:\n\n${unreported.map(formatItem).join('\n\n')}`),
     );
   }
   if (orphans.length) {
     parts.push(
-      localize(`No chat is following these answers in this project, so the work is stuck. Take over each one you can act on with \`~/.askito/bin/askito claim ID\`, then report with \`progress\` and \`done\`:\n\n${orphans.map(formatItem).join('\n\n')}`),
+      localize(`No chat is following these answers in this project, so the work is stuck. Take over each one you can act on with \`~/.askplus/bin/askplus claim ID\`, then report with \`progress\` and \`done\`:\n\n${orphans.map(formatItem).join('\n\n')}`),
     );
   }
   return parts.join('\n\n');
@@ -100,7 +100,7 @@ export async function runHook(name) {
   try {
     await ensureServer();
   } catch {
-    // Enforcement only applies while askito can actually take the question.
+    // Enforcement only applies while askplus can actually take the question.
     return 0;
   }
 
@@ -126,7 +126,7 @@ export async function runHook(name) {
       } catch {
         return 0;
       }
-      process.stdout.write(context({ event: 'PostToolUse', body: `askito: "${link.title}" is in the Links tab of the inbox.` }));
+      process.stdout.write(context({ event: 'PostToolUse', body: `askplus: "${link.title}" is in the Links tab of the inbox.` }));
       return 0;
     }
     case 'session':

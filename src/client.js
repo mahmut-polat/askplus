@@ -11,7 +11,9 @@ async function health() {
   try {
     const res = await fetch(`${base()}/api/health`, { signal: AbortSignal.timeout(1500) });
     const body = await res.json().catch(() => null);
-    return body?.name === 'askito' ? body : { foreign: true };
+    if (body?.app === 'askplus') return body;
+    // A server from before the rename counts as out of date, so it is replaced.
+    return body?.name === 'askito' ? { ...body, version: '0.0.0' } : { foreign: true };
   } catch {
     return null;
   }
@@ -33,11 +35,11 @@ async function untilDown() {
   }
 }
 
-export async function stopServer() {
+export async function stopServer(token) {
   if (!(await health())) return false;
   await fetch(`${base()}/api/shutdown`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${agentToken()}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: `Bearer ${token ?? agentToken()}`, 'Content-Type': 'application/json' },
     body: '{}',
   }).catch(() => {});
   await untilDown();
@@ -46,7 +48,7 @@ export async function stopServer() {
 
 export async function ensureServer() {
   let current = await health();
-  if (current?.foreign) throw new Error(`port ${getPort()} is used by another program. Set a different one: ASKITO_PORT=<port>`);
+  if (current?.foreign) throw new Error(`port ${getPort()} is used by another program. Set a different one: ASKPLUS_PORT=<port>`);
   if (current && isOlder(current.version, VERSION)) {
     await stopServer();
     current = null;
@@ -55,7 +57,7 @@ export async function ensureServer() {
 
   fs.mkdirSync(path.dirname(filePath('server.log')), { recursive: true, mode: 0o700 });
   const log = fs.openSync(filePath('server.log'), 'a', 0o600);
-  const child = spawn(process.execPath, [path.join(PACKAGE_ROOT, 'bin', 'askito.js'), 'serve'], {
+  const child = spawn(process.execPath, [path.join(PACKAGE_ROOT, 'bin', 'askplus.js'), 'serve'], {
     detached: true,
     windowsHide: true,
     stdio: ['ignore', log, log],
@@ -118,17 +120,17 @@ export async function waitForItems(ids, { timeoutSeconds = 0, all = false } = {}
 
 export function inboxUrl() {
   // Names under .localhost reach this machine with no DNS change or admin rights.
-  return `http://askito.localhost:${getPort()}/login?t=${uiToken()}`;
+  return `http://askplus.localhost:${getPort()}/login?t=${uiToken()}`;
 }
 
 // The address that opens one item in the inbox page.
 export function itemLink(item) {
-  return `http://askito.localhost:${getPort()}/#${item.number ?? item.id}`;
+  return `http://askplus.localhost:${getPort()}/#${item.number ?? item.id}`;
 }
 
-// How agents name an item to the user in chat: askito #42 "Title".
+// How agents name an item to the user in chat: askplus #42 "Title".
 export function itemRef(item) {
-  return `askito #${item.number ?? item.id} "${item.title}"`;
+  return `askplus #${item.number ?? item.id} "${item.title}"`;
 }
 
 export function formatItem(item) {
