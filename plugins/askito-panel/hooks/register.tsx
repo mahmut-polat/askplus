@@ -47,8 +47,14 @@ function badgeColor(project: string) {
   return BADGE_COLORS[sum % BADGE_COLORS.length]
 }
 
+// An open chat keeps the panel it loaded, so a newer inbox can send it a kind it
+// does not know. That must not stop the whole pane from drawing.
+function kindLabel(kind: InboxItem['kind']) {
+  return KIND_LABEL[kind] ?? KIND_LABEL.question
+}
+
 function kindSvg(kind: InboxItem['kind'] | 'link' | 'file') {
-  const { color, shapes } = KIND_ICON[kind]
+  const { color, shapes } = KIND_ICON[kind] ?? KIND_ICON.question
   return `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="${color}" fill-opacity="0.18"/><g transform="translate(6 6) scale(0.8333)" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${shapes}</g></svg>`
 }
 
@@ -608,7 +614,7 @@ export const register: Register = on => {
               {itemNumber(item)}
             </Text>
           </Box>
-          <Svg source={kindSvg(item.kind)} alt={t(KIND_LABEL[item.kind])} width={32} height={32} />
+          <Svg source={kindSvg(item.kind)} alt={t(kindLabel(item.kind))}width={32} height={32} />
           <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
             <Button key={`toggle-${item.id}`} plain onPress={toggle}>
               <Text weight="semibold">{item.title}</Text>
@@ -619,7 +625,7 @@ export const register: Register = on => {
               </Text>
               {'  '}
               <Text size="caption" weight="medium">
-                {t(KIND_LABEL[item.kind])}
+                {t(kindLabel(item.kind))}
               </Text>
               {item.urgent ? (
                 <Text size="caption" weight="medium" color="red">

@@ -886,10 +886,14 @@ describe('end to end', () => {
     await cli('stop').catch(() => {});
   });
 
-  function mcpSession() {
+  // Killed when the test ends, also after a failed assertion: a child left
+  // running keeps the whole test file from exiting.
+  function mcpSession(t) {
     let buffer = '';
     const waiting = new Map();
     const child = execFile(process.execPath, [BIN, 'mcp'], { env, cwd: fakeHome });
+    child.on('error', () => {});
+    t.after(() => child.kill());
     child.stdout.on('data', (chunk) => {
       buffer += chunk;
       let index;
@@ -1094,14 +1098,14 @@ describe('end to end', () => {
     await assert.rejects(cli('answer', 'abc'), /unknown command/);
   });
 
-  test('MCP lists its tools and completes a question', async () => {
-    const session = mcpSession();
+  test('MCP lists its tools and completes a question', async (t) => {
+    const session = mcpSession(t);
     const init = await session.call('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } });
     assert.equal(init.result.serverInfo.name, 'askito');
     assert.equal(init.result.protocolVersion, '2025-06-18');
 
     const list = await session.call('tools/list', {});
-    assert.deepEqual(list.result.tools.map((tool) => tool.name), ['askito_ask', 'askito_wait', 'askito_pickup', 'askito_ack', 'askito_reply', 'askito_claim', 'askito_progress', 'askito_done', 'askito_link']);
+    assert.deepEqual(list.result.tools.map((tool) => tool.name), ['askito_ask', 'askito_script', 'askito_wait', 'askito_pickup', 'askito_ack', 'askito_reply', 'askito_claim', 'askito_progress', 'askito_done', 'askito_link']);
 
     const asked = await session.call('tools/call', { name: 'askito_ask', arguments: { title: 'From MCP', project: 'demo', kind: 'approval' } });
     const id = asked.result.content[0].text.match(/id: (\w+)/)[1];
@@ -1115,14 +1119,12 @@ describe('end to end', () => {
     const answered = await waiting;
     assert.match(answered.result.content[0].text, /decision: rejected/);
     assert.match(answered.result.content[0].text, /comment: not today/);
-    session.child.stdin.end();
   });
 
-  test('MCP reports an unknown method as a JSON-RPC error', async () => {
-    const session = mcpSession();
+  test('MCP reports an unknown method as a JSON-RPC error', async (t) => {
+    const session = mcpSession(t);
     const reply = await session.call('nope/nothing', {});
     assert.equal(reply.error.code, -32601);
-    session.child.stdin.end();
   });
 });
 

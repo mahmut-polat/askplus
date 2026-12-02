@@ -338,6 +338,14 @@ test('an open item names its chat as the sidebar does, with a link that opens it
   await ui.unmount()
 })
 
+test('a kind this panel does not know still draws', async ($, on) => {
+  await start($, on, { items: [{ ...ITEM, kind: 'something-newer' }, { ...OTHER, kind: undefined }] })
+  const ui = await $.ui.mount(PANE)
+  expect((await ui.find({ type: 'Text', text: 'Run the migration?' }))?.text).toBe('Run the migration?')
+  expect((await ui.find({ type: 'Text', text: 'Pick a colour' }))?.text).toBe('Pick a colour')
+  await ui.unmount()
+})
+
 test('with one project there is no filter row', async ($, on) => {
   await start($, on)
   const ui = await $.ui.mount(PANE)
