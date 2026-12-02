@@ -3,11 +3,18 @@
 # the owner's rules ask: fetch and rebase onto origin/main right before the
 # commit and again right before the push. Never forces anything.
 #
-# Usage: bash scripts/ship.sh MESSAGE_FILE FILE [FILE...]
+# Usage: bash scripts/ship.sh [--repo CHECKOUT] MESSAGE_FILE FILE [FILE...]
+#   --repo ships another checkout (the cloud service); MESSAGE_FILE must then be
+#   an absolute path and the files are relative to that checkout.
 set -eu
 
+if [ "${1:-}" = --repo ]; then
+  [ "$#" -ge 2 ] || { echo "ship: --repo needs a checkout" >&2; exit 2; }
+  cd "$2"
+  shift 2
+fi
 if [ "$#" -lt 2 ]; then
-  echo "usage: bash scripts/ship.sh MESSAGE_FILE FILE [FILE...]" >&2
+  echo "usage: bash scripts/ship.sh [--repo CHECKOUT] MESSAGE_FILE FILE [FILE...]" >&2
   exit 2
 fi
 message=$1
