@@ -47,7 +47,7 @@ const beats: string[] = []
 const fetched: string[] = []
 const prompts: string[] = []
 
-async function start($: any, on: any, options: { installed?: boolean; items?: object[]; agents?: object[]; done?: object[] | 'fail'; links?: object[]; config?: string } = {}) {
+async function start($: any, on: any, options: { installed?: boolean; items?: object[]; agents?: object[]; done?: object[] | 'fail'; links?: object[]; config?: string; here?: string } = {}) {
   const sent: Fetch[] = []
   let open: object[] = options.items ?? [ITEM]
   on('session.id', () => ({ value: 'this-chat' }))
@@ -84,7 +84,7 @@ async function start($: any, on: any, options: { installed?: boolean; items?: ob
       ? JSON.stringify(WORDS)
       : e.url.includes('/api/links')
         ? JSON.stringify({ links: options.links ?? [] })
-        : JSON.stringify({ items: list })
+        : JSON.stringify({ items: list, here: options.here ?? null })
     return { value: { status: 200, ok: true, headers: {}, text } }
   })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
@@ -274,6 +274,18 @@ test('questions, approvals and tasks share one list, grouped by project and newe
   await ui.unmount()
 })
 
+test("every project shows, and this chat's project is on top", async ($, on) => {
+  // storefront holds the newest item, but this chat works in billing.
+  await start($, on, { items: [ITEM, OTHER], here: 'billing' })
+  const ui = await $.ui.mount(PANE)
+  const texts = (await ui.findAll({ type: 'Text' })).map(found => found.text?.trim())
+  const at = (text: string) => texts.indexOf(text)
+  expect(at('Run the migration?')).toBeGreaterThan(-1)
+  expect(at('Pick a colour')).toBeGreaterThan(-1)
+  expect(at('Run the migration?')).toBeLessThan(at('Pick a colour'))
+  await ui.unmount()
+})
+
 test('old items stay in the list, under their own day', async ($, on) => {
   const old = { ...ITEM, id: 'old1', title: 'Old question', createdAt: new Date(Date.now() - 8 * DAY).toISOString() }
   await start($, on, { items: [ITEM, old] })
@@ -414,12 +426,10 @@ test('the panel asks for the last closed items only, never the whole history', a
   expect(fetched.find(url => url.includes('status=done'))).toContain('limit=50')
 })
 
-test('the panel names its session, so it gets only its own project', async ($, on) => {
+test('the panel names its session once, to learn which project is its own', async ($, on) => {
   fetched.length = 0
   await start($, on)
-  const lists = fetched.filter(url => url.includes('/api/items?status='))
-  expect(lists.length).toBeGreaterThan(0)
-  for (const url of lists) expect(url).toContain('session=')
+  expect(fetched.find(url => url.includes('status=open'))).toContain('session=this-chat')
 })
 
 test('the panel is in English even when agents are told to write in Turkish', async ($, on) => {

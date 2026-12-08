@@ -739,13 +739,14 @@ describe('server', () => {
     assert.deepEqual(next.items.map((i) => i.title), ['Closed C']);
   });
 
-  test('a chat panel names its session and sees only its project', async () => {
+  test('a chat panel names its session, sees every project and learns its own', async () => {
     await create({ kind: 'question', title: 'Mine', project: 'panel-mine' });
     await create({ kind: 'question', title: 'Theirs', project: 'panel-theirs' });
     await call('GET', '/api/followups?session=panel-s1&project=panel-mine', { headers: agent });
-    const seen = (await call('GET', '/api/items?status=open&session=panel-s1', { headers: agent })).json().items;
-    assert.ok(seen.some((i) => i.title === 'Mine'));
-    assert.ok(!seen.some((i) => i.title === 'Theirs'));
+    const seen = (await call('GET', '/api/items?status=open&session=panel-s1', { headers: agent })).json();
+    assert.ok(seen.items.some((i) => i.title === 'Mine'));
+    assert.ok(seen.items.some((i) => i.title === 'Theirs'));
+    assert.equal(seen.here, 'panel-mine');
   });
 
   test('an item is reached by its number, with or without #', async () => {

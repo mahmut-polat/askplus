@@ -107,7 +107,16 @@ function dayLabel(key: string) {
   return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', year: year === now.getFullYear() ? undefined : 'numeric' }).format(then)
 }
 
-// Items arrive sorted, so groups and days keep the order of their first item.
+// The project of the chat this panel sits in, as the server knows it from the chat's hooks.
+let hereProject: string | null = null
+
+// This chat's project comes first; the rest keep their order.
+function hereFirst(a: string, b: string) {
+  return Number(b === hereProject) - Number(a === hereProject)
+}
+
+// Items arrive sorted, so groups and days keep the order of their first item,
+// except that this chat's project is always on top.
 function groupItems<T extends { project: string; createdAt: string }>(items: T[]) {
   const projects = new Map<string, Map<string, T[]>>()
   for (const item of items) {
@@ -117,6 +126,7 @@ function groupItems<T extends { project: string; createdAt: string }>(items: T[]
     projects.set(item.project, days)
   }
   return [...projects.entries()]
+    .sort(([a], [b]) => hereFirst(a, b))
     .map(([project, days]) => ({
       project,
       days: [...days.entries()].map(([key, list]) => ({ key, label: dayLabel(key), items: list })),
@@ -267,19 +277,22 @@ async function refresh($: EngineInterface) {
     const link = await connect($)
     if (!link) throw new Error('not installed')
     await loadCatalog($, link)
-    // The server knows this chat's project from its hooks, so the panel shows only that project.
+    // Every project shows; naming the session tells the server which one is this chat's, to put on top.
     if (sessionId === undefined) sessionId = await $.session.id().catch(() => null)
     const mine = sessionId ? `&session=${encodeURIComponent(sessionId)}` : ''
     const res = await request($, link, `/api/items?status=open${mine}`)
     if (!res.ok) throw new Error(String(res.status))
-    const next = (JSON.parse(res.text) as { items: InboxItem[] }).items.filter(item => !item.laterAt)
+    const body = JSON.parse(res.text) as { items: InboxItem[]; here?: string | null }
+    const next = body.items.filter(item => !item.laterAt)
+    const moved = (body.here ?? null) !== hereProject
+    hereProject = body.here ?? null
     const current = await read($, items)
-    if (JSON.stringify(current) !== JSON.stringify(next)) await update($, items, () => next)
-    const answered = await request($, link, `/api/items?status=answered${mine}`)
+    if (moved || JSON.stringify(current) !== JSON.stringify(next)) await update($, items, () => next)
+    const answered = await request($, link, '/api/items?status=answered')
     // Done holds what the user already answered, still with its chat or closed:
     // one list, so an answered item never sits in a tab of its own.
     // A failure here must not take Links, Files or the waiting list down with it.
-    const closed = await request($, link, `/api/items?status=done&limit=${DONE_SHOWN}${mine}`).catch(() => null)
+    const closed = await request($, link, `/api/items?status=done&limit=${DONE_SHOWN}`).catch(() => null)
     const inFlight = answered.ok ? (JSON.parse(answered.text) as { items: InboxItem[] }).items : null
     const finished = closed?.ok ? (JSON.parse(closed.text) as { items: InboxItem[] }).items : []
     const nextAgents = inFlight
@@ -416,7 +429,7 @@ export const register: Register = on => {
     const wantFiles = mode === 'files'
     const linkSource = saved.filter(entry => Boolean(entry.path) === wantFiles).map(entry => ({ ...entry, createdAt: entry.updatedAt }))
     const linkMode = mode === 'links' || mode === 'files'
-    const projects = [...new Set((linkMode ? linkSource : source).map(item => item.project))].sort((a, b) => a.localeCompare(b))
+    const projects = [...new Set((linkMode ? linkSource : source).map(item => item.project))].sort((a, b) => hereFirst(a, b) || a.localeCompare(b))
     const active = chosen && projects.includes(chosen) ? chosen : null
     const shown = (active ? source.filter(item => item.project === active) : source).filter(item => matches(item, searching))
     // Nothing opens by itself: answering one item must not unfold the next.

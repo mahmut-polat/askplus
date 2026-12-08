@@ -291,9 +291,11 @@ export function createApp({
 
     if (route === 'GET /api/items') {
       require_(who, 'agent', 'human');
-      // A chat's panel names its session and sees only that chat's project.
+      // A chat's panel names its session to learn its own project, which it shows
+      // first. It still sees every project.
       const session = searchParams.get('session');
-      const project = searchParams.get('project') ?? (session ? store.sessions.get(session)?.project : undefined) ?? undefined;
+      const here = session ? (store.sessions.get(session)?.project ?? null) : undefined;
+      const project = searchParams.get('project') ?? undefined;
       const status = searchParams.get('status')?.split(',').filter(Boolean);
       const filter = { status: status?.length ? status : undefined, project, chat: searchParams.get('chat') ?? undefined, since: searchParams.get('since') ?? undefined };
       // Taken before reading, so a change made while this answer is built comes in the next one.
@@ -304,9 +306,9 @@ export function createApp({
       if (Number.isInteger(limit) && limit > 0) {
         const when = (item) => item.answer?.at ?? item.createdAt;
         items.sort((a, b) => when(b).localeCompare(when(a)));
-        return sendJson(res, 200, { items: items.slice(0, limit), at });
+        return sendJson(res, 200, { items: items.slice(0, limit), at, here });
       }
-      return sendJson(res, 200, { items, at });
+      return sendJson(res, 200, { items, at, here });
     }
 
     if (route === 'POST /api/items') {
