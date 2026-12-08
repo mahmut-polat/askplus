@@ -414,6 +414,14 @@ test('the panel asks for the last closed items only, never the whole history', a
   expect(fetched.find(url => url.includes('status=done'))).toContain('limit=50')
 })
 
+test('the panel names its session, so it gets only its own project', async ($, on) => {
+  fetched.length = 0
+  await start($, on)
+  const lists = fetched.filter(url => url.includes('/api/items?status='))
+  expect(lists.length).toBeGreaterThan(0)
+  for (const url of lists) expect(url).toContain('session=')
+})
+
 test('the panel is in English even when agents are told to write in Turkish', async ($, on) => {
   catalogs.length = 0
   await start($, on, { config: '{"language":"tr"}' })

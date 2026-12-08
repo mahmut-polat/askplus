@@ -132,9 +132,13 @@ export async function runHook(name) {
     case 'session':
       process.stdout.write(context({ event: 'SessionStart', body: [await sessionContext(input), await followUps(input)].filter(Boolean).join('\n\n') }));
       return 0;
-    case 'reminder':
-      process.stdout.write(context({ event: 'UserPromptSubmit', body: [RULE, await followUps(input)].filter(Boolean).join('\n\n') }));
+    case 'reminder': {
+      // The rule came with SessionStart (startup, resume, clear, compact) and the
+      // ask and stop hooks enforce it, so each prompt carries only what is new.
+      const news = await followUps(input);
+      if (news) process.stdout.write(context({ event: 'UserPromptSubmit', body: news }));
       return 0;
+    }
     default:
       return 0;
   }

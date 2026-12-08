@@ -291,16 +291,22 @@ export function createApp({
 
     if (route === 'GET /api/items') {
       require_(who, 'agent', 'human');
-      const filter = { status: searchParams.get('status') ?? undefined, project: searchParams.get('project') ?? undefined, chat: searchParams.get('chat') ?? undefined };
+      // A chat's panel names its session and sees only that chat's project.
+      const session = searchParams.get('session');
+      const project = searchParams.get('project') ?? (session ? store.sessions.get(session)?.project : undefined) ?? undefined;
+      const status = searchParams.get('status')?.split(',').filter(Boolean);
+      const filter = { status: status?.length ? status : undefined, project, chat: searchParams.get('chat') ?? undefined, since: searchParams.get('since') ?? undefined };
+      // Taken before reading, so a change made while this answer is built comes in the next one.
+      const at = new Date().toISOString();
       const items = store.list(filter).map(view);
       // ?limit=N keeps the N most recently answered or asked, so the panel never pulls the whole history.
       const limit = Number(searchParams.get('limit'));
       if (Number.isInteger(limit) && limit > 0) {
         const when = (item) => item.answer?.at ?? item.createdAt;
         items.sort((a, b) => when(b).localeCompare(when(a)));
-        return sendJson(res, 200, { items: items.slice(0, limit) });
+        return sendJson(res, 200, { items: items.slice(0, limit), at });
       }
-      return sendJson(res, 200, { items });
+      return sendJson(res, 200, { items, at });
     }
 
     if (route === 'POST /api/items') {

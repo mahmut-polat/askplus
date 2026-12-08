@@ -75,6 +75,7 @@
   "emptyRemovedBody": "Listeden çıkardıkların burada durur, geri getirebilirsin.",
   "noMatch": "Bu aramayla eşleşen yok.",
   "listEnd": "Listenin sonu",
+  "loadOlder": "Daha eskileri göster",
   "errorGeneric": "Gönderilemedi. ask++ uygulamasının çalıştığını kontrol edip tekrar dene.",
   "errorSession": "Bu sayfanın oturumu düştü. Terminalde askplus open komutunu çalıştır.",
   "announceSent": "Gönderildi",

@@ -267,16 +267,19 @@ async function refresh($: EngineInterface) {
     const link = await connect($)
     if (!link) throw new Error('not installed')
     await loadCatalog($, link)
-    const res = await request($, link, '/api/items?status=open')
+    // The server knows this chat's project from its hooks, so the panel shows only that project.
+    if (sessionId === undefined) sessionId = await $.session.id().catch(() => null)
+    const mine = sessionId ? `&session=${encodeURIComponent(sessionId)}` : ''
+    const res = await request($, link, `/api/items?status=open${mine}`)
     if (!res.ok) throw new Error(String(res.status))
     const next = (JSON.parse(res.text) as { items: InboxItem[] }).items.filter(item => !item.laterAt)
     const current = await read($, items)
     if (JSON.stringify(current) !== JSON.stringify(next)) await update($, items, () => next)
-    const answered = await request($, link, '/api/items?status=answered')
+    const answered = await request($, link, `/api/items?status=answered${mine}`)
     // Done holds what the user already answered, still with its chat or closed:
     // one list, so an answered item never sits in a tab of its own.
     // A failure here must not take Links, Files or the waiting list down with it.
-    const closed = await request($, link, `/api/items?status=done&limit=${DONE_SHOWN}`).catch(() => null)
+    const closed = await request($, link, `/api/items?status=done&limit=${DONE_SHOWN}${mine}`).catch(() => null)
     const inFlight = answered.ok ? (JSON.parse(answered.text) as { items: InboxItem[] }).items : null
     const finished = closed?.ok ? (JSON.parse(closed.text) as { items: InboxItem[] }).items : []
     const nextAgents = inFlight

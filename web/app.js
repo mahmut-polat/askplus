@@ -51,6 +51,10 @@ const drafts = new Map();
 let catalog = {};
 let language = 'en';
 let snapshot = '';
+// Closed items (done, removed) are most of the history and rarely change, so
+// the page pulls the newest ones once and after that only what changed.
+const CLOSED_PAGE = 200;
+const closed = { byId: new Map(), at: null, limit: CLOSED_PAGE, more: false };
 
 const storage = {
   get(key) {
@@ -385,9 +389,31 @@ function notificationButton() {
   );
 }
 
+async function loadClosed() {
+  if (closed.at) {
+    const { items, at } = await request('GET', `/api/items?status=done,dismissed&since=${encodeURIComponent(closed.at)}`);
+    for (const item of items) closed.byId.set(item.id, item);
+    closed.at = at;
+    return;
+  }
+  const { items, at } = await request('GET', `/api/items?status=done,dismissed&limit=${closed.limit}`);
+  closed.byId = new Map(items.map((item) => [item.id, item]));
+  closed.more = items.length === closed.limit;
+  closed.at = at;
+}
+
+function loadOlder(all = false) {
+  closed.limit = all ? 1e9 : closed.limit + CLOSED_PAGE * 5;
+  closed.at = null;
+  return refresh();
+}
+
 async function refresh() {
   try {
-    const [{ items }, directory, { links }] = await Promise.all([request('GET', '/api/items'), request('GET', '/api/directory'), request('GET', '/api/links')]);
+    const [{ items: active }, directory, { links }] = await Promise.all([request('GET', '/api/items?status=open,answered'), request('GET', '/api/directory'), request('GET', '/api/links'), loadClosed()]);
+    // A reopened item is active again and no longer closed.
+    for (const item of active) closed.byId.delete(item.id);
+    const items = [...active, ...closed.byId.values()];
     const next = JSON.stringify([items, directory, links]);
     if (next === snapshot && !state.sessionLost) return;
     snapshot = next;
@@ -1267,6 +1293,13 @@ function shortcutHint() {
     });
 }
 
+// Older closed items load only when someone asks for them.
+function olderButton(tab) {
+  const closedTab = [tab.status].flat().some((status) => status === 'done' || status === 'dismissed');
+  if (!closedTab || !closed.more) return null;
+  return h('p', { class: 'list-end' }, h('button', { type: 'button', class: 'btn', onclick: () => loadOlder() }, t('loadOlder')));
+}
+
 function renderMain() {
   const tab = currentTab();
   const inProject = state.items.filter((item) => !state.project || item.project === state.project);
@@ -1297,10 +1330,10 @@ function renderMain() {
           group.days.flatMap((day) => [h('h3', { class: 'day-head' }, day.label), h('ol', { class: 'list' }, day.items.map((item) => renderRow(item, (number += 1))))]),
         ),
       ),
-      h('p', { class: 'list-end' }, t('listEnd')),
+      olderButton(tab) ?? h('p', { class: 'list-end' }, t('listEnd')),
     ];
   } else if (state.query.trim()) {
-    content = h('div', { class: 'empty' }, h('strong', {}, t('noMatch')));
+    content = [h('div', { class: 'empty' }, h('strong', {}, t('noMatch'))), olderButton(tab)];
   } else {
     content = h('div', { class: 'empty' }, h('strong', {}, t(`${tab.empty}Title`)), h('span', {}, t(`${tab.empty}Body`)));
   }
@@ -1422,7 +1455,10 @@ function openItem(ref) {
 // http://askplus.localhost:4517/#42 opens item #42.
 function openFromAddress() {
   const ref = decodeURIComponent(location.hash.slice(1));
-  if (ref && openItem(ref)) history.replaceState(null, '', location.pathname + location.search);
+  if (!ref) return;
+  if (openItem(ref)) return history.replaceState(null, '', location.pathname + location.search);
+  // An old closed item is not loaded yet: load the rest once and try again.
+  if (closed.more) loadOlder(true).then(() => openItem(ref) && history.replaceState(null, '', location.pathname + location.search));
 }
 
 function moveSelection(step) {

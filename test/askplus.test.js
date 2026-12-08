@@ -317,8 +317,11 @@ describe('store', () => {
       const store = newStore();
       const old = store.create({ title: 'A', project: 'Portal' });
       store.touchSession({ id: 's', project: 'Portal' });
+      const before = new Date().toISOString();
       store.mergeProject('Portal', 'Licensing Portal');
       assert.equal(store.get(old.id).project, 'Licensing Portal');
+      // A page that asks only for changes since before the merge sees the moved item.
+      assert.deepEqual(store.list({ since: before }).map((i) => i.id), [old.id]);
       assert.equal(store.create({ title: 'B', project: 'Portal' }).project, 'Licensing Portal');
       assert.equal(store.directory().sessions[0].project, 'Licensing Portal');
       assert.deepEqual(store.directory().projects, ['Licensing Portal']);
@@ -718,6 +721,33 @@ describe('server', () => {
     assert.equal(limited[0].answer.at, latest);
   });
 
+  test('closed items come once, then only what changed since', async () => {
+    const closedA = await create({ kind: 'question', title: 'Closed A', project: 'since-proj' });
+    const dropped = await create({ kind: 'question', title: 'Dropped B', project: 'since-proj' });
+    await call('POST', `/api/items/${closedA.id}/done`, { headers: agent, body: { note: 'ok' } });
+    await call('POST', `/api/items/${dropped.id}/dismiss`, { headers: human(), body: {} });
+    // since is inclusive, so a change in the same millisecond comes again rather than never.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const first = (await call('GET', '/api/items?status=done,dismissed&project=since-proj', { headers: agent })).json();
+    assert.deepEqual(first.items.map((i) => i.title).sort(), ['Closed A', 'Dropped B']);
+    assert.ok(first.at);
+    const quiet = (await call('GET', `/api/items?status=done,dismissed&project=since-proj&since=${encodeURIComponent(first.at)}`, { headers: agent })).json();
+    assert.deepEqual(quiet.items, []);
+    const later = await create({ kind: 'question', title: 'Closed C', project: 'since-proj' });
+    await call('POST', `/api/items/${later.id}/done`, { headers: agent, body: { note: 'ok' } });
+    const next = (await call('GET', `/api/items?status=done,dismissed&project=since-proj&since=${encodeURIComponent(first.at)}`, { headers: agent })).json();
+    assert.deepEqual(next.items.map((i) => i.title), ['Closed C']);
+  });
+
+  test('a chat panel names its session and sees only its project', async () => {
+    await create({ kind: 'question', title: 'Mine', project: 'panel-mine' });
+    await create({ kind: 'question', title: 'Theirs', project: 'panel-theirs' });
+    await call('GET', '/api/followups?session=panel-s1&project=panel-mine', { headers: agent });
+    const seen = (await call('GET', '/api/items?status=open&session=panel-s1', { headers: agent })).json().items;
+    assert.ok(seen.some((i) => i.title === 'Mine'));
+    assert.ok(!seen.some((i) => i.title === 'Theirs'));
+  });
+
   test('an item is reached by its number, with or without #', async () => {
     const item = await create({ kind: 'approval', title: 'By number' });
     assert.ok(Number.isInteger(item.number));
@@ -1048,19 +1078,20 @@ describe('end to end', () => {
       assert.equal(hook('stop', { last_assistant_message: 'Tests pass.' }).status, 0);
     });
 
-    test('the rule is put back into context at session start and on each prompt', () => {
-      for (const name of ['session', 'reminder']) {
-        const res = hook(name, { cwd: fakeHome });
-        assert.equal(res.status, 0);
-        assert.match(JSON.parse(res.stdout).hookSpecificOutput.additionalContext, /askplus/);
-      }
+    test('the rule comes at session start, and a prompt with nothing new adds nothing', () => {
+      const res = hook('session', { cwd: fakeHome });
+      assert.equal(res.status, 0);
+      assert.match(JSON.parse(res.stdout).hookSpecificOutput.additionalContext, /askplus/);
+      const prompt = hook('reminder', { cwd: fakeHome, session_id: 'quiet-prompt' });
+      assert.equal(prompt.status, 0);
+      assert.equal(prompt.stdout, '');
     });
 
     test('the writing language the user picks reaches the hooks, and the page can change it', async () => {
       assert.equal((await cli('language')).stdout.trim(), 'en');
-      assert.doesNotMatch(JSON.parse(hook('reminder', { cwd: fakeHome }).stdout).hookSpecificOutput.additionalContext, /Turkish/);
+      assert.doesNotMatch(JSON.parse(hook('session', { cwd: fakeHome }).stdout).hookSpecificOutput.additionalContext, /Turkish/);
       await cli('language', 'tr');
-      assert.match(JSON.parse(hook('reminder', { cwd: fakeHome }).stdout).hookSpecificOutput.additionalContext, /notes in Turkish/);
+      assert.match(JSON.parse(hook('session', { cwd: fakeHome }).stdout).hookSpecificOutput.additionalContext, /notes in Turkish/);
       await assert.rejects(cli('language', 'xx'), /language must be one of/);
       const ui = fs.readFileSync(path.join(home, 'ui.token'), 'utf8').trim();
       const headers = { 'Content-Type': 'application/json', Cookie: `askplus_ui=${ui}`, Origin: 'http://127.0.0.1:45991' };

@@ -75,6 +75,7 @@
   "emptyRemovedBody": "Items you remove stay here and can be restored.",
   "noMatch": "Nothing matches this search.",
   "listEnd": "End of the list",
+  "loadOlder": "Show older",
   "errorGeneric": "That did not go through. Check that ask++ is still running, then try again.",
   "errorSession": "This page lost its session. Run askplus open in a terminal.",
   "announceSent": "Sent",

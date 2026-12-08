@@ -235,9 +235,12 @@ export class Store extends EventEmitter {
     return item;
   }
 
-  list({ status, project, chat } = {}) {
+  // status may be one status or a list. since keeps only items changed at or
+  // after that moment, so a page that has the rest does not pull them again.
+  list({ status, project, chat, since } = {}) {
+    const statuses = status ? [status].flat() : null;
     return [...this.items.values()]
-      .filter((i) => (!status || i.status === status) && (!project || i.project === project) && (!chat || i.chat === chat))
+      .filter((i) => (!statuses || statuses.includes(i.status)) && (!project || i.project === project) && (!chat || i.chat === chat) && (!since || (i.updatedAt ?? i.createdAt) >= since))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
@@ -565,7 +568,12 @@ export class Store extends EventEmitter {
     const from = text(rawFrom, 'from', LIMITS.meta, { required: true });
     const to = text(rawTo, 'to', LIMITS.meta, { required: true });
     if (from === to) throw invalid('the two projects must be different');
-    for (const item of this.items.values()) if (item.project === from) item.project = to;
+    const at = new Date().toISOString();
+    for (const item of this.items.values()) {
+      if (item.project !== from) continue;
+      item.project = to;
+      item.updatedAt = at;
+    }
     for (const session of this.sessions.values()) if (session.project === from) session.project = to;
     for (const link of this.links.values()) if (link.project === from) link.project = to;
     for (const key of Object.keys(this.projectMap)) if (this.projectMap[key] === from) this.projectMap[key] = to;
