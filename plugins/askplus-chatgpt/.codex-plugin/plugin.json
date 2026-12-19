@@ -1,0 +1,15 @@
+{
+  "name": "askplus-panel",
+  "version": "0.3.0",
+  "description": "Show the shared local ask++ inbox, review pending decisions and follow up on answers in ChatGPT desktop and Codex.",
+  "author": { "name": "Mahmut Polat" },
+  "license": "MIT",
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "ask++",
+    "shortDescription": "Live side panel for questions, approvals and tasks",
+    "developerName": "Mahmut Polat",
+    "category": "Productivity",
+    "defaultPrompt": ["Show my ask++ inbox", "Show pending ask++ questions for this project"]
+  }
+}

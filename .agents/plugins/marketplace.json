@@ -1,0 +1,12 @@
+{
+  "name": "askplus",
+  "interface": { "displayName": "ask++" },
+  "plugins": [
+    {
+      "name": "askplus-panel",
+      "source": { "source": "local", "path": "./plugins/askplus-chatgpt" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Productivity"
+    }
+  ]
+}

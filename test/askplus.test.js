@@ -587,6 +587,70 @@ describe('server', () => {
   const human = () => ({ Cookie: `askplus_ui=${tokens.ui}`, Origin: `http://127.0.0.1:${port}` });
   const create = async (body) => (await call('POST', '/api/items', { headers: agent, body })).json().item;
 
+  test('pre-upgrade Claude and Codex clients also get delayed fallback', async () => {
+    for (const agent of ['codex', 'claude-code']) {
+      const item = await create({ title: 'Legacy client', agent });
+      assert.ok(item.publishAt > Date.now());
+      assert.equal(store.list().some(i => i.id === item.id), false);
+      store.resolveChat(item.id, { note: 'Cancelled' });
+    }
+  });
+
+  test('one deadline, one notification, first answer wins across both surfaces', async () => {
+    const data = { title: 'Delayed?', delaySeconds: 1, key: 'one', project: 'delay', sessionId: 'chat-a' };
+    const item = await create(data);
+    const before = notifications.length;
+    const resolve = (note, sessionId = 'chat-a') => call('POST', '/api/items/' + item.id + '/resolve', { headers: agent, body: { note, sessionId } });
+    assert.equal((await create(data)).id, item.id);
+    assert.equal(store.list({ project: 'delay' }).length, 0);
+    assert.equal((await call('GET', '/api/items/' + item.id, { headers: human() })).status, 404);
+    assert.equal((await resolve('wrong', 'chat-b')).status, 403);
+    assert.equal(notifications.length, before);
+    await new Promise(r => setTimeout(r, 1150));
+    assert.deepEqual(store.list({ project: 'delay' }).map(i => i.id), [item.id]);
+    assert.equal(notifications.length, before + 1);
+    const won = await resolve('Chat reply');
+    assert.equal(won.json().resolved, true);
+    assert.equal(won.json().item.answer, null);
+    assert.equal((await resolve('duplicate')).json().resolved, false);
+    assert.equal((await call('POST', '/api/items/' + item.id + '/answer', { headers: human(), body: { decision: 'comment', comment: 'late' } })).status, 409);
+    assert.equal(store.get(item.id).chatResolution, 'Chat reply');
+    assert.equal(store.list({ project: 'delay', status: 'open' }).length, 0);
+  });
+
+  test('inbox answers and dismissals prevent later chat resolutions', async () => {
+    for (const action of ['answer', 'dismiss', 'close']) {
+      const item = await create({ title: 'Inbox first', delaySeconds: 0 });
+      const path = '/api/items/' + item.id + '/';
+      const winner = await call('POST', path + action, { headers: human(), body: { decision: 'comment', comment: 'first' } });
+      assert.equal(winner.status, 200);
+      const late = (await call('POST', path + 'resolve', { headers: agent, body: { note: 'second' } })).json();
+      assert.equal(late.resolved, false);
+      assert.equal(late.item.status, winner.json().item.status);
+      assert.deepEqual(late.item.answer, winner.json().item.answer);
+      if (action === 'answer') store.ack(item.id);
+    }
+  });
+
+  test('side panel ticket is single use and grants only a read-only open item view', async () => {
+    const route = '/api/panel-ticket';
+    assert.equal((await call('POST', route)).status, 401);
+    const { ticket } = (await call('POST', route, { headers: agent, body: {} })).json();
+    const start = '/panel/start?ticket=' + ticket;
+    const launch = await call('GET', start);
+    assert.equal(launch.status, 303);
+    assert.equal((await call('GET', start)).status, 401);
+    assert.equal((await call('GET', '/api/panel')).status, 401);
+    const headers = { Cookie: launch.headers['set-cookie'][0].split(';')[0] };
+    const item = await create({ kind: 'task', title: 'Panel test', project: 'test' });
+    const list = (await call('GET', '/api/panel', { headers })).json().items;
+    const row = list.find(i => i.number === item.number);
+    assert.equal(row.title, item.title);
+    assert.ok(!('sessionId' in row));
+    assert.equal((await call('GET', '/api/items', { headers })).status, 401);
+    assert.equal((await call('POST', '/api/items/' + item.id + '/answer', { headers, body: { decision: 'done' } })).status, 401);
+  });
+
   // The owner, 2 Dec 2026: #874 named a report folder and nothing on the page opened it.
   test('a path the item names opens with one click; other paths do not', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'askplus-open-'));
@@ -992,8 +1056,39 @@ describe('end to end', () => {
     assert.equal(res.status, 200);
   }
 
+  test('early chat response stays private and releases a waiter across restart', async () => {
+    const delayed = async (title) => JSON.parse((await cli('ask', title, '--project', 'defer', '--delay', '2', '--json')).stdout);
+    const a = await delayed('Early chat');
+    const b = await delayed('After restart');
+    const waiting = cli('wait', String(a.number), '--timeout', '5');
+    await cli('resolve', String(a.number), 'Sohbette yanıtlandı');
+    assert.match((await waiting).stdout, /resolved in chat: Sohbette/);
+    await cli('stop');
+    await cli('start');
+    await new Promise(r => setTimeout(r, 2100));
+    const items = JSON.parse((await cli('list', '--project', 'defer', '--json')).stdout);
+    assert.deepEqual(items.map(i => i.id), [b.id]);
+    await cli('resolve', String(b.number), 'İptal edildi');
+  });
+
+  test('Claude and Codex use the same default grace period and session isolation', async () => {
+    for (const agent of ['claude-code', 'codex']) {
+      const opts = { env: { ...env, ASKPLUS_SESSION: agent, ASKPLUS_AGENT: agent }, cwd: fakeHome };
+      const item = JSON.parse((await run(process.execPath, [BIN, 'approve', 'Proceed?', '--json'], opts)).stdout);
+      assert.ok(Math.abs(item.publishAt - Date.parse(item.createdAt) - 120000) < 1000);
+      assert.equal(item.agent, agent);
+      const retry = await run(process.execPath, [BIN, 'approve', 'Proceed?'], opts);
+      assert.equal(retry.stdout.trim(), String(item.number));
+      const pickup = () => run(process.execPath, [BIN, 'pickup'], opts);
+      assert.match((await pickup()).stdout, /Proceed/);
+      await assert.rejects(cli('resolve', item.id, 'wrong chat'), /original chat/);
+      await run(process.execPath, [BIN, 'resolve', item.id, 'Cancelled'], opts);
+      assert.doesNotMatch((await pickup()).stdout, /Proceed/);
+    }
+  });
+
   test('the command line starts the server, waits and prints the answer', async () => {
-    const posted = await cli('ask', 'Pick one', '--option', 'Red', '--option', 'Blue::the calm one', '--recommend', '2', '--project', 'demo', '--json');
+    const posted = await cli('ask', 'Pick one', '--delay', '0', '--option', 'Red', '--option', 'Blue::the calm one', '--recommend', '2', '--project', 'demo', '--json');
     const item = JSON.parse(posted.stdout);
     assert.equal(item.options[1].recommended, true);
     assert.equal(item.options[1].description, 'the calm one');
@@ -1012,7 +1107,7 @@ describe('end to end', () => {
   });
 
   test('ask prints the number on stdout and the chat line with its link on stderr', async () => {
-    const { stdout, stderr } = await cli('ask', 'Numbered one', '--project', 'demo');
+    const { stdout, stderr } = await cli('ask', 'Numbered one', '--delay', '0', '--project', 'demo');
     const number = stdout.trim();
     assert.match(number, /^\d+$/);
     assert.match(stderr, new RegExp(`askplus #${number} "Numbered one" http://askplus\\.localhost:\\d+/#${number}`));
@@ -1073,8 +1168,8 @@ describe('end to end', () => {
       await assert.rejects(cli('link', 'Gone', 'missing.pdf'), /no file at/);
     });
 
-    test('a turn that ends on a question is sent back once', () => {
-      assert.equal(hook('stop', { last_assistant_message: 'Tests pass.\n\nHangisini seçeyim?' }).status, 2);
+    test('ordinary chat questions are allowed', () => {
+      assert.equal(hook('stop', { last_assistant_message: 'Tests pass.\n\nHangisini seçeyim?' }).status, 0);
       assert.equal(hook('stop', { last_assistant_message: 'Hangisini seçeyim?', stop_hook_active: true }).status, 0);
       assert.equal(hook('stop', { last_assistant_message: 'Tests pass.' }).status, 0);
     });
@@ -1106,7 +1201,7 @@ describe('end to end', () => {
 
     test('a chat cannot stop while it owes a report on an answer', async () => {
       const session = { env: { ...env, ASKPLUS_SESSION: 'follow-1' }, cwd: fakeHome };
-      const posted = await run(process.execPath, [BIN, 'ask', 'Report back', '--project', 'demo'], session);
+      const posted = await run(process.execPath, [BIN, 'ask', 'Report back', '--delay', '0', '--project', 'demo'], session);
       const id = posted.stdout.trim();
       await answerAsHuman(id, { decision: 'comment', comment: 'use the blue one' });
       const stopped = hook('stop', { session_id: 'follow-1', last_assistant_message: 'All done.' });
@@ -1125,7 +1220,7 @@ describe('end to end', () => {
     });
 
     test('a chat in the project is told about work another chat dropped', async () => {
-      const posted = await run(process.execPath, [BIN, 'ask', 'Dropped work', '--project', 'handover'], { env: { ...env, ASKPLUS_SESSION: 'dead-chat' }, cwd: fakeHome });
+      const posted = await run(process.execPath, [BIN, 'ask', 'Dropped work', '--delay', '0', '--project', 'handover'], { env: { ...env, ASKPLUS_SESSION: 'dead-chat' }, cwd: fakeHome });
       const id = posted.stdout.trim();
       await answerAsHuman(id, { decision: 'comment', comment: 'carry on' });
       const assignAny = await fetch(`http://127.0.0.1:45991/api/items/${id}/assign`, {
@@ -1164,6 +1259,19 @@ describe('end to end', () => {
     await assert.rejects(cli('answer', 'abc'), /unknown command/);
   });
 
+  test('MCP chat resolution cancels fallback without granting approval', async (t) => {
+    const session = mcpSession(t);
+    const call = async (name, args) => (await session.call('tools/call', { name, arguments: args })).result.content[0].text;
+    const posted = await call('askplus_ask', { title: 'Delayed approval', kind: 'approval', project: 'hidden' });
+    assert.match(posted, /Hidden until/);
+    const id = posted.match(/id: (\d+)/)[1];
+    assert.equal(await call('askplus_inbox', { project: 'hidden' }), 'No open items.');
+    assert.match(await call('askplus_resolve', { id, note: 'Cancelled' }), /Closed in chat/);
+    const result = await call('askplus_wait', { ids: [id] });
+    assert.match(result, /status: done/);
+    assert.doesNotMatch(result, /decision: approved/);
+  });
+
   test('MCP lists its tools and completes a question', async (t) => {
     const session = mcpSession(t);
     const init = await session.call('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } });
@@ -1171,10 +1279,26 @@ describe('end to end', () => {
     assert.equal(init.result.protocolVersion, '2025-06-18');
 
     const list = await session.call('tools/list', {});
-    assert.deepEqual(list.result.tools.map((tool) => tool.name), ['askplus_ask', 'askplus_script', 'askplus_wait', 'askplus_pickup', 'askplus_ack', 'askplus_reply', 'askplus_claim', 'askplus_progress', 'askplus_done', 'askplus_link']);
+    assert.deepEqual(list.result.tools.map((tool) => tool.name), ['askplus_ask', 'askplus_script', 'askplus_resolve', 'askplus_wait', 'askplus_pickup', 'askplus_ack', 'askplus_reply', 'askplus_claim', 'askplus_progress', 'askplus_done', 'askplus_link', 'askplus_inbox']);
 
-    const asked = await session.call('tools/call', { name: 'askplus_ask', arguments: { title: 'From MCP', project: 'demo', kind: 'approval' } });
+    const asked = await session.call('tools/call', { name: 'askplus_ask', arguments: { title: 'From MCP', delay_seconds: 0, project: 'demo', kind: 'approval' } });
     const id = asked.result.content[0].text.match(/id: (\w+)/)[1];
+
+    const inbox = async (project) => (await session.call('tools/call', { name: 'askplus_inbox', arguments: { project } })).result.content[0].text;
+    assert.match(await inbox('demo'), /From MCP/);
+    const uri = list.result.tools.find(tool => tool.name === 'askplus_inbox')._meta.ui.resourceUri;
+    assert.equal((await session.call('resources/list', {})).result.resources[0].uri, uri);
+    const [resource] = (await session.call('resources/read', { uri })).result.contents;
+    assert.equal(resource.mimeType, 'text/html;profile=mcp-app');
+    assert.match(resource.text, /ui\/notifications\/tool-result/);
+    assert.doesNotMatch(resource.text, /window\.open\b|uiToken|localhost/);
+    assert.equal((await session.call('resources/read', { uri: 'file:///etc/hosts' })).error.code, -32002);
+    const panel = (await session.call('tools/call', { name: 'askplus_inbox', arguments: { number: Number(id) } })).result;
+    assert.equal(panel._meta.askplus.items.length, 1);
+    assert.equal(panel._meta.askplus.items[0].title, 'From MCP');
+    assert.ok(!('cwd' in panel._meta.askplus.items[0]));
+    assert.doesNotMatch(panel.content[0].text, /http:/);
+    assert.equal(await inbox('other-empty-project'), 'No open items.');
 
     const pending = await session.call('tools/call', { name: 'askplus_wait', arguments: { ids: [id], timeout_seconds: 1 } });
     assert.match(pending.result.content[0].text, /^PENDING/);
@@ -1183,6 +1307,7 @@ describe('end to end', () => {
     await new Promise((r) => setTimeout(r, 200));
     await answerAsHuman(id, { decision: 'rejected', comment: 'not today' });
     const answered = await waiting;
+    assert.doesNotMatch(await inbox('demo'), /From MCP/);
     assert.match(answered.result.content[0].text, /decision: rejected/);
     assert.match(answered.result.content[0].text, /comment: not today/);
   });
@@ -1247,6 +1372,26 @@ describe('setup', () => {
     assert.equal(fs.readFileSync(path.join(fakeHome, '.codex', 'config.toml'), 'utf8'), 'model = "x"\n');
     assert.equal(JSON.parse(fs.readFileSync(path.join(fakeHome, '.cursor', 'mcp.json'), 'utf8')).mcpServers.askplus, undefined);
     assert.ok(!fs.existsSync(path.join(fakeHome, '.claude', 'skills', 'askplus')));
+  });
+
+  test('setup ships both plugins and preserves tables Codex inserts before our end marker', async () => {
+    const { fakeHome, home, cli } = sandbox();
+    const config = path.join(fakeHome, '.codex', 'config.toml');
+    fs.mkdirSync(path.dirname(config));
+    const project = '[projects."/work"]\ntrust_level = "trusted"\n';
+    fs.writeFileSync(config, '# askplus:start\n[mcp_servers.askplus]\ncommand = "old"\n' + project + '# askplus:end\n');
+    const { stdout } = await cli('setup', '--tools', 'codex');
+    assert.match(stdout, /SKIPPED ChatGPT plugin/);
+    const app = path.join(home, 'app');
+    const json = (...parts) => JSON.parse(fs.readFileSync(path.join(app, ...parts), 'utf8'));
+    const openai = json('.agents/plugins/marketplace.json').plugins[0];
+    const claude = json('.claude-plugin/marketplace.json').plugins[0];
+    assert.equal(json(openai.source.path, '.codex-plugin/plugin.json').name, openai.name);
+    assert.equal(json(claude.source, '.claude-plugin/plugin.json').name, claude.name);
+    assert.ok(fs.existsSync(path.join(app, openai.source.path, 'skills/askplus-panel/SKILL.md')));
+    assert.ok(fs.readFileSync(config, 'utf8').includes(project));
+    await cli('uninstall');
+    assert.equal(fs.readFileSync(config, 'utf8'), project);
   });
 
   test('setup moves an askito install over: data, command and every old entry', async () => {
@@ -1688,6 +1833,16 @@ describe('online sync', () => {
     test('a plain http server other than this machine is refused', async () => {
       await assert.rejects(cli('login', '--server', 'http://askplus.example'), /must start with https/);
     });
+  });
+
+  test('hidden and early-closed reminders never reach cloud sync', async () => {
+    const { store, sync } = paired('askd_private');
+    const item = store.create({ title: 'Private', delaySeconds: 120 });
+    await sync.syncOnce();
+    assert.equal(cloud.state.items.has(item.id), false);
+    store.resolveChat(item.id, { note: 'Resolved' });
+    await sync.syncOnce();
+    assert.equal(cloud.state.items.has(item.id), false);
   });
 
   test('push sends the contract fields of items that changed, and nothing else', async () => {

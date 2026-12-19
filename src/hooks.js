@@ -1,5 +1,4 @@
-import fs from 'node:fs';
-import { api, ensureServer, formatItem } from './client.js';
+import { api, ensureServer, formatItem, reminderContext } from './client.js';
 import { detectContext } from './context.js';
 import { accountName, artifactFromHook } from './links.js';
 import { localize, writingLanguageRule } from './setup.js';
@@ -8,7 +7,7 @@ const BLOCK = 2;
 // Read on every hook run, so a language picked on the page reaches open chats at once.
 const RULE = localize(
   [
-    'askplus is running. Every question, decision, approval or job for the user goes to the inbox with `~/.askplus/bin/askplus ask|approve|task "Title" --body "Context" --wait` or the askplus_* MCP tools. Do not ask in the chat.',
+    'Ask in plain chat text first. For a real decision only, schedule one delayed reminder with `~/.askplus/bin/askplus ask|approve|task "Title"` or askplus_ask. Show choices in chat immediately. Resolve the same ID with askplus_resolve or `~/.askplus/bin/askplus resolve ID "Chat outcome"` on a chat reply or cancellation. Check the existing outcome before acting. Never re-ask settled questions.',
     writingLanguageRule(),
   ]
     .filter(Boolean)
@@ -33,27 +32,6 @@ function readInput() {
   });
 }
 
-function lastAssistantText(input) {
-  if (typeof input.last_assistant_message === 'string') return input.last_assistant_message;
-  try {
-    const lines = fs.readFileSync(input.transcript_path, 'utf8').trim().split('\n').slice(-50).reverse();
-    for (const line of lines) {
-      const entry = JSON.parse(line);
-      if (entry.type !== 'assistant') continue;
-      const text = entry.message?.content?.filter((part) => part.type === 'text').map((part) => part.text).join('\n');
-      if (text) return text;
-    }
-  } catch {
-    // An unreadable transcript is no reason to hold up the chat.
-  }
-  return '';
-}
-
-function endsOnQuestion(text) {
-  const last = text.trim().split('\n').at(-1) ?? '';
-  return /[?؟]$/.test(last.replace(/[\s*_`"')]+$/, ''));
-}
-
 function refuse(message) {
   process.stderr.write(`${message}\n`);
   return BLOCK;
@@ -70,7 +48,7 @@ async function sessionContext(input) {
   return `${RULE}\n\nAnswers no chat has collected yet. Act on the ones that are yours and ack them:\n\n${items.map(formatItem).join('\n\n')}`;
 }
 
-async function followUps(input) {
+async function followUps(input, includeReminders = false) {
   if (!input.session_id) return '';
   const here = detectContext(input.cwd || process.cwd());
   const query = new URLSearchParams({ session: input.session_id, project: here.project });
@@ -78,8 +56,9 @@ async function followUps(input) {
   if (here.chatTitle) query.set('chatTitle', here.chatTitle);
   if (here.chatLink) query.set('chatLink', here.chatLink);
   if (here.agent) query.set('agent', here.agent);
-  const { uncollected, unreported, orphans } = await api('GET', `/api/followups?${query}`);
+  const { uncollected, unreported, orphans, reminders = [] } = await api('GET', `/api/followups?${query}`);
   const parts = [];
+  if (includeReminders && reminders.length) parts.push(reminderContext(reminders));
   if (uncollected.length) parts.push(`The user answered. Act on these and ack them:\n\n${uncollected.map(formatItem).join('\n\n')}`);
   if (unreported.length) {
     parts.push(
@@ -112,7 +91,6 @@ export async function runHook(name) {
     case 'stop':
     {
       if (input.stop_hook_active) return 0;
-      if (endsOnQuestion(lastAssistantText(input))) return refuse(`Your reply ends on a question. ${RULE} Post it there now and end your turn without asking it.`);
       const owed = await followUps(input);
       return owed ? refuse(owed) : 0;
     }
@@ -130,12 +108,12 @@ export async function runHook(name) {
       return 0;
     }
     case 'session':
-      process.stdout.write(context({ event: 'SessionStart', body: [await sessionContext(input), await followUps(input)].filter(Boolean).join('\n\n') }));
+      process.stdout.write(context({ event: 'SessionStart', body: [await sessionContext(input), await followUps(input, true)].filter(Boolean).join('\n\n') }));
       return 0;
     case 'reminder': {
       // The rule came with SessionStart (startup, resume, clear, compact) and the
       // ask and stop hooks enforce it, so each prompt carries only what is new.
-      const news = await followUps(input);
+      const news = await followUps(input, true);
       if (news) process.stdout.write(context({ event: 'UserPromptSubmit', body: news }));
       return 0;
     }

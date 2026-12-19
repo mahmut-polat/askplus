@@ -279,7 +279,8 @@ export class Sync {
     this.running = false;
     this.timer = null;
     this.dueAt = 0;
-    this.onChange = ({ type }) => {
+    this.onChange = ({ type, item }) => {
+      if (item?.publishAt) return;
       // Merging projects edits items without touching updatedAt.
       if (type === 'merge') this.pushAll = true;
       if (this.failures === 0) this.schedule(KICK_MS);
@@ -394,7 +395,7 @@ export class Sync {
   // An answer given here first wins: only an item that is still open takes the online change.
   apply(change) {
     const item = this.store.items.get(change.itemId);
-    if (!item || item.status !== 'open' || item.kind === 'script') return false;
+    if (!item || item.publishAt || item.status !== 'open' || item.kind === 'script') return false;
     try {
       if (change.action === 'answer') {
         this.store.answer(item.id, { decision: change.answer?.decision, choices: change.answer?.choices, comment: change.answer?.comment });
@@ -418,7 +419,7 @@ export class Sync {
     const since = all ? null : this.state.pushedUntil;
     this.pushAll = false;
     // Scripts and their output stay on this machine, and only run from the inbox here.
-    const items = [...this.store.items.values()].filter((i) => i.kind !== 'script' && (!since || i.updatedAt >= since) && this.sent.get(i.id) !== i.updatedAt);
+    const items = [...this.store.items.values()].filter((i) => !i.publishAt && i.kind !== 'script' && (!since || i.updatedAt >= since) && this.sent.get(i.id) !== i.updatedAt);
     try {
       await this.push(items);
     } catch (err) {
@@ -445,7 +446,7 @@ export class Sync {
       bytes = 0;
     };
     for (const item of items) {
-      if (item.kind === 'script') continue;
+      if (item.publishAt || item.kind === 'script') continue;
       const data = toCloudItem(item);
       const size = JSON.stringify(data).length;
       if (batch.length === PUSH_BATCH || (batch.length && bytes + size > PUSH_BYTES)) await send();

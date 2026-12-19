@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -10,7 +10,7 @@ import { notify } from './notify.js';
 import { setWritingLanguage, WRITING_LANGUAGES, writingLanguage } from './setup.js';
 import { agentToken, ensureHome, filePath, getPort, PACKAGE_ROOT, readConfig, uiToken, VERSION } from './paths.js';
 import { startScript } from './run.js';
-import { HttpError, isResolved, Store } from './store.js';
+import { CHAT_DELAY_SECONDS, HttpError, isResolved, Store } from './store.js';
 import { BEAT_FRESH_MS, startChat, WAKE_GRACE_MS } from './wake.js';
 
 const MAX_BODY = 256 * 1024;
@@ -22,6 +22,9 @@ const COOKIES = [COOKIE, 'askito_ui'];
 
 const STATIC_FILES = {
   '/': ['index.html', 'text/html; charset=utf-8'],
+  '/panel': ['panel.html', 'text/html; charset=utf-8'],
+  '/panel.js': ['panel.js', 'text/javascript; charset=utf-8'],
+  '/panel.css': ['panel.css', 'text/css; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
   '/icon.svg': ['icon.svg', 'image/svg+xml'],
@@ -123,6 +126,9 @@ export function createApp({
   const streams = new Set();
   const waiters = new Map();
   const running = new Map();
+  // The side panel can only read open items, never act as the human.
+  const tickets = new Map();
+  const panelKey = createHmac('sha256', tokens.agent).update('askplus-panel-v1').digest('hex');
   // When the askplus panel inside each open chat last checked in, by session id.
   const beats = new Map();
   const wakeTimers = new Set();
@@ -201,10 +207,31 @@ export function createApp({
     wakeTimers.add(timer);
   }
 
+  // Recover deadlines after a restart. Only the publication event notifies
+  // inbox subscribers. A local chat resolution still releases long polls.
+  const scheduled = new Map();
+  function schedule(item) {
+    if (!item.publishAt || item.status !== 'open') return;
+    const timer = setTimeout(() => {
+      scheduled.delete(item.id);
+      store.publish(item.id);
+      if (item.publishAt) schedule(item);
+    }, Math.max(0, item.publishAt - Date.now()));
+    timer.unref();
+    scheduled.set(item.id, timer);
+  }
+  for (const item of store.items.values()) schedule(item);
   store.on('change', ({ type, item }) => {
+    if (type === 'scheduled') return schedule(item);
+    if (item?.publishAt && item.status !== 'open') {
+      clearTimeout(scheduled.get(item.id));
+      scheduled.delete(item.id);
+    }
+    if (item?.publishAt) return;
     broadcast();
     if (type === 'created' || type === 'reply') sendNotification(`ask++: ${item.project}`, item.title);
-    if (type === 'answered') wakeLater(item.id, item.answer.at);
+    // Never launch a separate Claude session for a Codex reminder.
+    if (type === 'answered' && !(item.chatFirst && item.agent === 'codex')) wakeLater(item.id, item.answer.at);
   });
 
   function caller(req) {
@@ -276,6 +303,21 @@ export function createApp({
     // Chats opened before the rename check name, so it keeps the old value.
     if (route === 'GET /api/health') return sendJson(res, 200, { app: 'askplus', name: 'askito', version: VERSION, pid: process.pid });
 
+    if (route === 'POST /api/panel-ticket') {
+      require_(who, 'agent');
+      const ticket = randomBytes(24).toString('hex');
+      for (const [key, expiry] of tickets) if (expiry <= Date.now()) tickets.delete(key);
+      tickets.set(ticket, Date.now() + 60000);
+      return sendJson(res, 200, { ticket });
+    }
+    if (route === 'GET /api/panel') {
+      const cookie = (req.headers.cookie ?? '').split(';').map(s => s.trim()).find(s => s.startsWith('askplus_panel='));
+      if (!sameSecret(cookie?.slice('askplus_panel='.length), panelKey)) throw new HttpError(401, 'unauthorized', 'Open askplus-panel again');
+      const items = store.list({ status: ['open'] }).map(({ number, kind, title, body, project, chat, createdAt, urgent, laterAt }) =>
+        ({ number, kind, title, body, project, chat, createdAt, urgent, laterAt }));
+      return sendJson(res, 200, { items });
+    }
+
     if (route === 'GET /api/events') {
       require_(who, 'human');
       res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': 'text/event-stream', Connection: 'keep-alive' });
@@ -313,14 +355,18 @@ export function createApp({
 
     if (route === 'POST /api/items') {
       require_(who, 'agent');
-      const item = store.create(await readJson(req));
+      const input = await readJson(req);
+      // Older MCP processes can stay alive across an app update.
+      if (input.agent === 'codex' || input.agent === 'claude-code') input.delaySeconds ??= CHAT_DELAY_SECONDS;
+      const item = store.create(input);
       return sendJson(res, item.deduped ? 200 : 201, { item: view(item) });
     }
 
     if (route === 'GET /api/pickup') {
       require_(who, 'agent');
       const filter = { project: searchParams.get('project') ?? undefined, chat: searchParams.get('chat') ?? undefined };
-      return sendJson(res, 200, { items: store.pickup(filter).map(view) });
+      const reminders = store.reminders(searchParams.get('session'));
+      return sendJson(res, 200, { items: store.pickup(filter).map(view), reminders });
     }
 
     if (route === 'GET /api/followups') {
@@ -329,7 +375,8 @@ export function createApp({
       const project = searchParams.get('project') ?? undefined;
       store.touchSession({ id: session, project, chat: searchParams.get('chat') ?? undefined, agent: searchParams.get('agent') ?? undefined, chatTitle: searchParams.get('chatTitle') ?? undefined, chatLink: searchParams.get('chatLink') ?? undefined });
       const orphans = project ? store.orphans({ project, session, isWaited: waiting }).map(view) : [];
-      return sendJson(res, 200, { ...store.followups(session), orphans });
+      const reminders = store.reminders(session);
+      return sendJson(res, 200, { ...store.followups(session), orphans, reminders });
     }
 
     // The askplus panel inside an open chat says so every few seconds. That
@@ -430,6 +477,7 @@ export function createApp({
     const [, ref, action] = match;
     const id = store.resolveId(ref);
 
+    if (who === 'human' && store.get(id).publishAt) throw new HttpError(404, 'not_found', 'no inbox item');
     if (req.method === 'GET' && !action) {
       require_(who, 'agent', 'human');
       return sendJson(res, 200, { item: view(store.get(id)) });
@@ -437,6 +485,10 @@ export function createApp({
     if (req.method !== 'POST' || !action) throw new HttpError(404, 'not_found', 'unknown route');
 
     const body = await readJson(req);
+    if (action === 'resolve') {
+      require_(who, 'agent');
+      return sendJson(res, 200, store.resolveChat(id, body));
+    }
     const handlers = {
       answer: ['human', () => store.answer(id, body)],
       dismiss: ['human', () => store.dismiss(id, body.note)],
@@ -486,6 +538,15 @@ export function createApp({
   }
 
   function page(req, res, url) {
+    if (url.pathname === '/panel/start' && req.method === 'GET') {
+      const ticket = url.searchParams.get('ticket');
+      const expiry = tickets.get(ticket);
+      tickets.delete(ticket);
+      if (!expiry || expiry <= Date.now()) return sendJson(res, 401, { error: 'expired_ticket' });
+      res.writeHead(303, { ...SECURITY_HEADERS, Location: '/panel',
+        'Set-Cookie': `askplus_panel=${panelKey}; HttpOnly; SameSite=Strict; Path=/api/panel` });
+      return res.end();
+    }
     if (url.pathname === '/login') {
       if (!sameSecret(url.searchParams.get('t'), tokens.ui)) {
         res.writeHead(401, { ...SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' });
@@ -537,6 +598,9 @@ export function createApp({
     });
   });
 
+  server.once('close', () => {
+    for (const timer of scheduled.values()) clearTimeout(timer);
+  });
   return {
     server,
     closeStreams: () => streams.forEach((s) => s.end()),

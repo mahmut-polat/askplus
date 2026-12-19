@@ -4,7 +4,7 @@
 
 One local inbox for every question your AI coding chats need to ask you.
 
-When you run several chats at once, each one stops at a different moment to ask something, and you end up clicking through tabs to find who is blocked. With ask++, chats post their questions, approvals and human-only jobs to one page, sorted by project. You answer there, and the chat that asked carries on.
+Answer a question in the chat where it came up. If you switch away, ask++ brings it to a shared inbox after two minutes. Reply in either place and the same reminder closes. Claude Code and ChatGPT desktop (Codex) share the inbox on your computer.
 
 ![The ask++ inbox](docs/inbox.jpg)
 
@@ -17,7 +17,7 @@ npx -y github:mahmut-polat/askplus setup
 Or paste this into any AI coding tool:
 
 ```text
-I run too many AI chats at once, and each one stops in its own tab to ask me something. Install askplus, a local inbox where every chat posts its questions, approvals and jobs for me, so I can answer them all from one page and each chat carries on by itself. It runs only on this machine. Read https://raw.githubusercontent.com/mahmut-polat/askplus/main/INSTALL.md and follow it.
+Install askplus for my coding chats. Ask me in chat first and move unanswered questions into one inbox after two minutes. Read https://raw.githubusercontent.com/mahmut-polat/askplus/main/INSTALL.md and follow it.
 ```
 
 Setup needs Node 20 or newer and git, and works the same on macOS, Linux and Windows. It copies askplus to `~/.askplus`, finds the AI tools on your machine and connects each one. Restart open chats afterwards, then open the inbox:
@@ -38,9 +38,28 @@ Add `--dry-run` to see which files setup would touch, or `--tools claude,cursor`
 
 The first item in a new inbox asks whether to tell the chats you already have open. Approve it and the next chat that collects the answer messages every other running session, in tools that can reach other sessions such as Claude Code. Elsewhere, restart those chats.
 
-There is nothing else to configure. Setup installs the skill that teaches agents how to post, and adds a rule telling every connected agent to send all questions to the inbox and stay away from chat question tools. To go back to asking in chat, delete the block between `<!-- askplus:start -->` and `<!-- askplus:end -->` in that tool's rules file.
+## Chat first
 
-A repository shows under its folder name. To rename it in the inbox, run `askplus alias "Friendly name" /path/to/repo`.
+The agent asks a question in chat and schedules a local reminder. It keeps the reminder number so you can answer without copying an ID.
+
+| What happens | What you see |
+|---|---|
+| You answer or cancel in chat within two minutes | The reminder stays out of the inbox and cloud sync. |
+| You leave the question unanswered | The same reminder appears in **Waiting** after 120 seconds. |
+| You answer in chat after it appears | The agent closes the reminder and it leaves **Waiting**. |
+| You answer, remove or close the item in ask++ | The waiting agent receives the outcome. A late chat reply cannot overwrite it. |
+
+The agent needs to receive the chat message to mark a reminder resolved. Closing a chat window leaves the reminder scheduled. A chat that stopped listening can collect inbox answers when it resumes. The original chat text stays visible.
+
+### Try it
+
+Ask your agent to give you a choice between two colors. Leave it unanswered for two minutes, check **Waiting**, then reply in the original chat. The item should disappear from **Waiting**. The ChatGPT side panel refreshes every four seconds.
+
+### Agent integration
+
+Schedule once with `askplus ask`, `approve` or `task` without `--wait`, or use `askplus_ask`. Show the question and choices in chat immediately. On a matching reply or cancellation, call `askplus resolve ID "Outcome"` or `askplus_resolve`. A closure by itself grants no authorization.
+
+Use `--delay SECONDS` or MCP `delay_seconds` to set a delay from 0 to 86400 seconds. Zero posts immediately. Scripts with a Run button and the initial setup prompt appear immediately.
 
 ## What you can do on the page
 
@@ -69,18 +88,13 @@ Keyboard: `J` and `K` move, `1` to `9` pick an option, `Ctrl+Enter` or `Cmd+Ente
 
 ### Finding an item a chat mentions
 
-Every item gets a number when it is posted, counted up from 1, and the inbox shows it on the row as `#42`. The installed rule tells agents to mention an item in the chat only with the line askplus prints when they post it:
-
-```text
-askplus #42 "Which database should the reports use?" http://askplus.localhost:4517/#42
-```
-
-There are four ways to get to it from there:
+Published items have a number such as `#42`. A chat may also share a direct link after publication.
 
 | Where | What to do |
 |---|---|
 | The chat | Click the link. The inbox opens on that item. |
 | The inbox page | Type `42` or `#42` in the search box and press Enter. |
+| ChatGPT desktop (Codex) | Type `$askplus-panel 42` to show an open item. |
 | The Claude Code panel | Type `/askplus-panel 42` in the chat, or type `42` in the panel's search box and press Enter. |
 | A terminal | Run `askplus open 42`. |
 
@@ -88,17 +102,23 @@ Items posted before numbers existed get theirs the first time the new version st
 
 ## How an answer reaches the chat
 
-Coding tools can't be woken from the outside, so each chat has to be listening. askplus gives it three ways to do that, and the installed instructions tell the agent to use the first one its tool supports:
+The agent listens for an inbox response while remaining available for chat replies.
 
 | Tool can | Agent does |
 |---|---|
-| Run a background command and wake when it exits (Claude Code) | Runs `askplus ask ... --wait` in the background and keeps working |
+| Run a background command and wake when it exits (Claude Code) | Runs `askplus wait ID` in the background and keeps working |
 | Call MCP tools | Calls `askplus_ask`, then repeats `askplus_wait` in rounds short enough for the client's tool timeout |
-| Only run foreground commands | Repeats `askplus wait 42 --timeout 100` |
+| Only run foreground commands | Repeats `askplus wait 42 --timeout 5` |
 
 If the chat has already ended, your answer stays in the inbox. The next session in that repository runs `askplus pickup`, finds it, and acts on it.
 
 ## Side panels
+
+### ChatGPT desktop and Codex plugin
+
+Setup installs the local **ask++** plugin through the Codex CLI alongside the shared askplus MCP server. Start a new Codex chat in ChatGPT desktop and type `$askplus-panel` to keep a live, read-only inbox in the right panel of that chat. It refreshes every four seconds. Use the same command in another chat to open it there. Use `$askplus-panel 42` to show open item 42. MCP Apps clients render a searchable, read-only view with project filters, item details and refresh. Text-only clients show a list in chat. Ask for pending decisions in a project to see a summary in chat. Both clients use the same local data. The Claude Code panel also includes answer controls.
+
+If setup reports `SKIPPED ChatGPT plugin`, check that a current Codex CLI is on PATH and that the marketplace name `askplus` is free or points to the installed app. Retry setup with `--tools codex`. To verify, run `codex plugin list -m askplus --json` and look for `askplus-panel@askplus` with `enabled` set to true. The [local plugin marketplace](https://developers.openai.com/plugins/build/plugins) does not publish to the public directory or connect chatgpt.com to this machine.
 
 ### Claude Code panel
 
@@ -145,7 +165,7 @@ For claude.ai, chatgpt.com or any other tab, there is a Chrome side panel. Chrom
 | Tool | Setup writes |
 |---|---|
 | Claude Code | MCP server, skill, `~/.claude/CLAUDE.md` block, hooks, panel (see [Claude Code panel](#claude-code-panel)) |
-| OpenAI Codex | MCP server, skill, `~/.codex/AGENTS.md` block |
+| OpenAI Codex / ChatGPT desktop | MCP server, skill, `~/.codex/AGENTS.md` block, [local plugin](#chatgpt-desktop-and-codex-plugin) |
 | Gemini CLI | MCP server, skill, `~/.gemini/GEMINI.md` block |
 | Cursor | MCP server, skill |
 | Windsurf | MCP server, skill, global rules block |
@@ -158,7 +178,7 @@ For claude.ai, chatgpt.com or any other tab, there is a Chrome side panel. Chrom
 
 Any other tool with a shell works through the command line. Run `askplus instructions` and paste the output into that tool's rules file. A skill also lands in `~/.agents/skills` for tools that read that folder.
 
-In Claude Code the rule is enforced as well as written. Setup adds hooks to `~/.claude/settings.json` that refuse the chat question tools, send back a reply that ends on a question, and put the rule back into context at session start, after a compaction and on every prompt. They only act while askplus can run, so a broken install never blocks a chat. The app's own permission dialogs still appear in the chat window. Other tools get the written rule only.
+In Claude Code the rule is enforced as well as written. Setup adds hooks to `~/.claude/settings.json` that refuse the chat question tools, allow plain-text questions, remind the agent of pending decisions, and put the rule back into context at session start, after a compaction and on every prompt. They only act while askplus can run, so a broken install never blocks a chat. The app's own permission dialogs still appear in the chat window. Other tools get the written rule only.
 
 To skip permission prompts in Claude Code, allow `mcp__askplus` and `Bash(~/.askplus/bin/askplus:*)` yourself. Setup never changes a tool's permission settings.
 
@@ -167,11 +187,12 @@ The test suite runs on macOS, Linux and Windows with Node 20, 22 and 24. Desktop
 ## Command line
 
 ```text
-askplus ask "Title"       --body TEXT --option "Label::Description" --recommend 1 --wait
-askplus approve "Title"   --body TEXT --yes "Yes, delete" --no "No, keep it" --wait
-askplus task "Title"      --body TEXT --chat "short name" --wait
+askplus ask "Title"       --body TEXT --option "Label::Description" --recommend 1
+askplus approve "Title"   --body TEXT --yes "Yes, delete" --no "No, keep it"
+askplus task "Title"      --body TEXT --chat "short name"
 askplus script "Title"    --chat "short name" --cwd DIR --wait -- program args
-askplus wait 42          --timeout 100
+askplus wait 42          --timeout 5
+askplus resolve 42       "Answered in chat"
 askplus pickup
 askplus reply 42 "Follow-up, puts the item back in Waiting"
 askplus progress 42 "What the chat is doing about the answer"
@@ -188,7 +209,7 @@ askplus login             Pair with askito.net to answer from other devices
 askplus logout
 ```
 
-`ask`, `approve` and `task` print the item's line (`askplus #42 "Title"` and its link) on stderr. Without `--wait` they print only the number on stdout, so `ID=$(askplus ask "Title")` works. Commands take the number without `#`, because the shell reads `#` as the start of a comment. `--wait` and `wait` exit with 0 when answered, 3 when you removed the item, and 4 on timeout. Projects come from the git repository, and every worktree of a repository lands in the same project. Run `askplus --help` for the rest.
+`ask`, `approve` and `task` print the deadline on stderr while hidden and the item link for immediate delivery. Without `--wait` they print only the number on stdout, so `ID=$(askplus ask "Title")` works. Commands take the number without `#`, because the shell reads `#` as the start of a comment. `--wait` and `wait` exit with 0 when answered, 3 when you removed the item, and 4 on timeout. Projects come from the git repository, and every worktree of a repository lands in the same project. Run `askplus --help` for the rest.
 
 ## Online access
 

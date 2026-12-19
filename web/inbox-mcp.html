@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root {color-scheme:light dark;font:14px system-ui;--border:color-mix(in srgb,currentColor 18%,transparent);--muted-foreground:color-mix(in srgb,currentColor 74%,transparent)}
+body {margin:0;padding:12px}
+.viz-row,.viz-controls {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.form-label {flex:1 1 170px;min-width:0}
+input,select,button {font:inherit;background:transparent;color:inherit;border:1px solid var(--border);border-radius:10px;padding:9px;box-sizing:border-box}
+input,select {width:100%;margin-top:4px}
+button,summary {cursor:pointer}
+button:disabled {opacity:.45}
+h2 {margin:0;font-size:18px}
+.text-small {font-size:12px}
+</style>
+<body>
+<section id="askplus-inbox">
+<style>
+#askplus-inbox {overflow-wrap:anywhere}
+#askplus-inbox details {border-top:1px solid var(--border);padding:11px 0}
+#askplus-inbox summary {line-height:1.5}
+#askplus-inbox small {display:block;color:var(--muted-foreground);margin:3px 0 0 16px}
+#askplus-inbox p {white-space:pre-wrap;line-height:1.55;margin:8px 16px}
+</style>
+<div class="viz-row"><h2>ask++ · Gelen kutusu</h2><span data-total aria-live="polite"></span></div>
+<div class="viz-controls" style="margin:16px 0">
+<label class="form-label">Ara<input type="search" class="form-control" placeholder="Başlık veya numara"></label>
+<label class="form-label">Proje<select class="form-select"></select></label>
+</div>
+<div data-list>Yükleniyor…</div>
+<div class="viz-row">
+<button type="button" class="btn" data-prev>Geri</button>
+<span class="text-small" data-page></span>
+<button type="button" class="btn" data-next>İleri</button>
+<button type="button" class="btn" data-refresh hidden>Yenile</button>
+<span role="alert"></span>
+</div>
+</section>
+<script>
+(() => {
+  const root = document.getElementById('askplus-inbox');
+  const get = selector => root.querySelector(selector);
+  const search = get('input'), project = get('select'), list = get('[data-list]');
+  const prev = get('[data-prev]'), next = get('[data-next]'), refresh = get('[data-refresh]');
+  const kinds = {task:'Görev', question:'Soru', approval:'Onay', script:'Komut'};
+  let items = [], page = 0;
+  const size = 5;
+  function render() {
+    const query = search.value.trim().toLocaleLowerCase('tr');
+    const rows = items.filter(i => (!project.value || project.value === i.project) &&
+      ('#' + i.number + ' ' + i.title).toLocaleLowerCase('tr').includes(query));
+    const pages = Math.max(1, Math.ceil(rows.length / size));
+    page = Math.min(page, pages - 1);
+    get('[data-total]').textContent = rows.length + ' açık kayıt';
+    list.replaceChildren();
+    if (!rows.length) list.textContent = 'Kayıt bulunamadı.';
+    for (const i of rows.slice(page * size, (page + 1) * size)) {
+      const details = document.createElement('details');
+      const title = document.createElement('summary');
+      title.className = 'cursor-interaction';
+      title.textContent = '#' + i.number + '  ' + i.title;
+      const meta = document.createElement('small');
+      meta.textContent = [i.project, kinds[i.kind], i.urgent && 'Acil', i.laterAt && 'Sonra'].filter(Boolean).join(' · ');
+      title.append(meta);
+      const info = document.createElement('p');
+      info.textContent = [i.chat, new Date(i.createdAt).toLocaleString('tr-TR'), i.body].filter(Boolean).join(String.fromCharCode(10));
+      details.append(title, info);
+      list.append(details);
+    }
+    prev.disabled = page === 0;
+    next.disabled = page + 1 >= pages;
+    get('[data-page]').textContent = (page + 1) + ' / ' + pages;
+  }
+  function load(rows) {
+    items = rows;
+    const selected = project.value;
+    project.replaceChildren(new Option('Tüm projeler', ''));
+    for (const name of [...new Set(items.map(i => i.project))].sort()) project.add(new Option(name, name));
+    project.value = selected;
+    if (project.selectedIndex < 0) project.selectedIndex = 0;
+    render();
+  }
+  function update(n) {
+    page = n;
+    render();
+    window.openai?.setWidgetState?.({privateContent:{page,project:project.value,query:search.value},modelContent:null})?.catch(() => {});
+  }
+  search.oninput = project.onchange = () => update(0);
+  prev.onclick = () => update(page - 1);
+  next.onclick = () => update(page + 1);
+  // MCP bridge
+  let args = {}, timer;
+  const send = payload => parent.postMessage({jsonrpc:'2.0', ...payload}, '*');
+  function receive(result) {
+    clearTimeout(timer);
+    refresh.disabled = false;
+    const data = result?._meta?.askplus;
+    if (!Array.isArray(data?.items)) {
+      get('[role=alert]').textContent = 'Kutu okunamadı. Yeniden deneyin.';
+      return;
+    }
+    args = data.filter;
+    get('[role=alert]').textContent = '';
+    load(data.items);
+  }
+  window.addEventListener('message', event => {
+    if (event.source !== parent || event.data?.jsonrpc !== '2.0') return;
+    const msg = event.data;
+    if (msg.id === 1 && msg.result) {
+      send({method:'ui/notifications/initialized',params:{}});
+      refresh.hidden = false;
+    }
+    if (msg.method === 'ui/notifications/tool-result') receive(msg.params);
+    if (msg.id === 2) receive(msg.result);
+  });
+  refresh.onclick = () => {
+    refresh.disabled = true;
+    timer = setTimeout(() => receive(null), 10000);
+    send({id:2,method:'tools/call',params:{name:'askplus_inbox',arguments:args}});
+  };
+  new ResizeObserver(() => send({method:'ui/notifications/size-changed',params:{height:document.body.offsetHeight}})).observe(document.body);
+  send({id:1,method:'ui/initialize',params:{protocolVersion:'2026-01-26',appInfo:{name:'askplus',version:'0.2.0'},appCapabilities:{}}});
+})();
+</script>
+</body></html>

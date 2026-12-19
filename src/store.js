@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const KINDS = ['question', 'approval', 'task', 'script'];
+export const CHAT_DELAY_SECONDS = 120;
 export const FIRST_RUN_KEY = 'first-run-broadcast';
 // An answer nobody has picked up for this long may go to another chat.
 const ORPHAN_MS = 10 * 60 * 1000;
@@ -237,10 +238,10 @@ export class Store extends EventEmitter {
 
   // status may be one status or a list. since keeps only items changed at or
   // after that moment, so a page that has the rest does not pull them again.
-  list({ status, project, chat, since } = {}) {
+  list({ status, project, chat, since, includeHidden = false } = {}) {
     const statuses = status ? [status].flat() : null;
     return [...this.items.values()]
-      .filter((i) => (!statuses || statuses.includes(i.status)) && (!project || i.project === project) && (!chat || i.chat === chat) && (!since || (i.updatedAt ?? i.createdAt) >= since))
+      .filter((i) => (includeHidden || !i.publishAt) && (!statuses || statuses.includes(i.status)) && (!project || i.project === project) && (!chat || i.chat === chat) && (!since || (i.updatedAt ?? i.createdAt) >= since))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
@@ -276,21 +277,55 @@ export class Store extends EventEmitter {
     this.touchSession({ id: fields.sessionId, project: fields.project, chat: fields.chat, agent: fields.agent, chatTitle: fields.chatTitle, chatLink: fields.chatLink });
 
     // A retrying agent must not create a second copy of the same request.
+    if (!fields.key && fields.sessionId && input.delaySeconds !== undefined && kind !== 'script') {
+      const existing = this.list({ project: fields.project, status: 'open', includeHidden: true }).find(i =>
+        i.chatFirst && i.sessionId === fields.sessionId && i.kind === kind && i.title === fields.title &&
+        i.body === fields.body && JSON.stringify(i.options) === JSON.stringify(fields.options));
+      if (existing) return { ...existing, deduped: true };
+    }
     if (fields.key) {
-      const existing = this.list({ project: fields.project }).find((i) => i.key === fields.key && (i.status === 'open' || i.status === 'answered'));
+      const existing = this.list({ project: fields.project, includeHidden: true }).find((i) => i.key === fields.key &&
+        (!i.chatFirst || i.sessionId === fields.sessionId) &&
+        (i.status === 'open' || i.status === 'answered' || i.chatFirst));
       if (existing) return { ...existing, deduped: true };
     }
 
     const now = new Date().toISOString();
     const item = { id: newId(), number: this.nextNumber(), ...fields, status: 'open', answer: null, deliveredAt: null, messages: [], createdAt: now, updatedAt: now };
+    if (kind !== 'script' && input.delaySeconds !== undefined) {
+      const delay = input.delaySeconds;
+      if (!Number.isInteger(delay) || delay < 0 || delay > 86400) throw invalid('delay must be 0 to 86400 seconds');
+      item.chatFirst = true;
+      if (delay) item.publishAt = Date.now() + delay * 1000;
+    }
     this.items.set(item.id, item);
-    this.changed('created', item);
+    this.changed(item.publishAt ? 'scheduled' : 'created', item);
     return item;
+  }
+
+  publish(id) {
+    const item = this.get(id);
+    if (!item.publishAt || item.status !== 'open' || item.publishAt > Date.now()) return;
+    delete item.publishAt;
+    this.changed('created', item);
+  }
+
+  // A chat can retire its own reminder, never manufacture a human approval.
+  // Return the winning state even on retries or simultaneous replies.
+  resolveChat(id, input) {
+    const item = this.get(id);
+    if (!item.chatFirst || item.kind === 'script') throw invalid('not a chat reminder');
+    if (item.sessionId && item.sessionId !== input.sessionId) throw new HttpError(403, 'wrong_chat', 'use the original chat');
+    if (item.status !== 'open') return { resolved: false, item };
+    const note = text(input.note, 'note', LIMITS.comment, { required: true });
+    item.chatResolution = note;
+    return { resolved: true, item: this.close(id, 'agent', note) };
   }
 
   answer(id, input) {
     const item = this.get(id);
     if (item.status !== 'open') throw new HttpError(409, 'not_open', 'this item has already been answered');
+    if (item.publishAt) throw new HttpError(409, 'not_open', 'this item is not waiting in the inbox');
     const decision = input.decision;
     if (!DECISIONS[item.kind].includes(decision)) throw invalid(`decision must be one of ${DECISIONS[item.kind].join(', ')}`);
     const comment = text(input.comment, 'comment', LIMITS.comment);
@@ -390,6 +425,15 @@ export class Store extends EventEmitter {
 
   dismiss(id, note) {
     const item = this.get(id);
+    if (item.chatResolution) {
+      // Removing a completed reminder moves it to Removed without changing the outcome.
+      if (item.status !== 'dismissed') {
+        item.status = 'dismissed';
+        item.deliveredAt = new Date().toISOString();
+        this.changed('dismissed', item);
+      }
+      return item;
+    }
     if (item.status === 'dismissed') return item;
     const comment = text(note, 'note', LIMITS.comment);
     const at = new Date().toISOString();
@@ -404,6 +448,8 @@ export class Store extends EventEmitter {
   reopen(id) {
     const item = this.get(id);
     if (item.status === 'open') return item;
+    delete item.chatResolution;
+    delete item.publishAt;
     item.status = 'open';
     item.answer = null;
     item.deliveredAt = null;
@@ -589,6 +635,13 @@ export class Store extends EventEmitter {
       projects: [...projects].sort((a, b) => a.localeCompare(b)),
       sessions: [...this.sessions.values()].sort((a, b) => b.lastSeen.localeCompare(a.lastSeen)),
     };
+  }
+
+  reminders(sessionId) {
+    if (!sessionId) return [];
+    return this.list({ includeHidden: true, status: 'open' })
+      .filter(i => i.sessionId === sessionId && i.chatFirst)
+      .map(i => ({ number: i.number, title: i.title }));
   }
 
   followups(sessionId) {

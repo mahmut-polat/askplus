@@ -1,8 +1,11 @@
+import { readFileSync } from 'node:fs';
 import readline from 'node:readline';
-import { api, formatItem, itemLink, itemRef, waitForItems } from './client.js';
+import { CHAT_DELAY_SECONDS } from './store.js';
+import { api, resolveChat, reminderContext, formatItem, itemLink, itemRef, waitForItems } from './client.js';
 import { detectContext } from './context.js';
 import { VERSION } from './paths.js';
 
+const INBOX = { uri: 'ui://askplus/inbox-v2.html', name: 'ask++', mimeType: 'text/html;profile=mcp-app' };
 const MAX_WAIT = 110;
 
 const cwdField = { type: 'string', description: 'Absolute path of your working directory. It decides the project this lands under.' };
@@ -11,7 +14,7 @@ const TOOLS = [
   {
     name: 'askplus_ask',
     description:
-      'Put a question, an approval request or a task for the human into their inbox instead of asking in chat. Write title and body so they make sense with no chat history. Returns the number of the item (its id) and a link; tell the user about it as askplus #42 "Title" with that link. Then call askplus_wait, or carry on with other work and call askplus_pickup later.',
+      'For a real decision, schedule one fallback and immediately ask in ordinary chat text with the choices. Hidden for 120 seconds by default. On a chat answer or cancellation call askplus_resolve with the returned id. If the inbox answers or closes first, use its outcome once. Skip routine conversation.',
     inputSchema: {
       type: 'object',
       required: ['title'],
@@ -27,6 +30,7 @@ const TOOLS = [
         multi: { type: 'boolean', description: 'Allow more than one option.' },
         yes: { type: 'string', description: 'For an approval: the approve button, in words that answer the title, such as "Yes, delete the 40 lines". Up to 60 characters, in the language you write the title in.' },
         no: { type: 'string', description: 'For an approval: the reject button, such as "No, leave them". Up to 60 characters.' },
+        delay_seconds: { type: 'integer', minimum: 0, maximum: 86400, description: 'Seconds before inbox delivery. Default 120. Use 0 only for an explicit immediate post.' },
         urgent: { type: 'boolean', description: 'Sort to the top. Use only when work is fully blocked.' },
         chat: { type: 'string', description: 'Short name of this chat or work stream.' },
         project: { type: 'string', description: 'Project name. Leave empty to detect it from cwd.' },
@@ -54,14 +58,19 @@ const TOOLS = [
     },
   },
   {
+    name: 'askplus_resolve',
+    description: 'Retire the same scheduled or published reminder on an explicit chat answer or cancellation. Returns the existing outcome if already settled. Never grants approval or runs commands.',
+    inputSchema: { type: 'object', required: ['id', 'note'], properties: { id: { type: 'string' }, note: { type: 'string' } } },
+  },
+  {
     name: 'askplus_wait',
-    description: 'Wait for answers to inbox items. Returns PENDING if nothing arrived in timeout_seconds. On PENDING, call it again.',
+    description: 'Wait for answers to inbox items. Returns PENDING if nothing arrived in timeout_seconds. On PENDING first check for a chat reply or cancellation and use askplus_resolve if received.',
     inputSchema: {
       type: 'object',
       required: ['ids'],
       properties: {
         ids: { type: 'array', items: { type: 'string' } },
-        timeout_seconds: { type: 'number', description: `How long to hold this call. Default 50, maximum ${MAX_WAIT}. Keep it below your client's tool timeout.` },
+        timeout_seconds: { type: 'number', description: `How long to hold this call. Default 5, maximum ${MAX_WAIT}. Keep it below your client's tool timeout.` },
       },
     },
   },
@@ -121,13 +130,31 @@ const TOOLS = [
       },
     },
   },
+  {
+    name: 'askplus_inbox',
+    description: 'Display the open ask++ inbox inside this conversation. Filter by project or item number.',
+    _meta: { ui: { resourceUri: INBOX.uri }, 'openai/outputTemplate': INBOX.uri },
+    inputSchema: { type: 'object', properties: { project: { type: 'string' }, number: { type: 'integer', minimum: 1 } }, additionalProperties: false },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
 ];
 
 const handlers = {
+  async askplus_inbox({ project, number }) {
+    const query = new URLSearchParams({ status: 'open' });
+    if (project) query.set('project', project);
+    const result = await api('GET', `/api/items?${query}`);
+    const items = result.items.filter(i => number === undefined || number === i.number)
+      .map(({ number, title, project, kind, urgent, laterAt, createdAt, chat, body }) =>
+        ({ number, title, project, kind, urgent, laterAt, createdAt, chat, body: body?.slice(0, 4000) }));
+    const text = items.map(i => `${i.project} · ${i.kind} · ${itemRef(i)}`).join('\n') || 'No open items.';
+    return { content: [{ type: 'text', text }], _meta: { askplus: { items, filter: { project, number } } } };
+  },
   async askplus_ask(args) {
     const context = detectContext(args.cwd || process.cwd());
     const { item } = await api('POST', '/api/items', {
       ...args,
+      delaySeconds: args.delay_seconds ?? CHAT_DELAY_SECONDS,
       project: args.project || context.project,
       chat: args.chat || context.chat,
       chatTitle: context.chatTitle,
@@ -138,7 +165,12 @@ const handlers = {
       sessionId: context.session,
     });
     const id = item.number ?? item.id;
-    return `Posted to the inbox. id: ${id}\nTell the user in chat: ${itemRef(item)} ${itemLink(item)}\nCall askplus_wait with this id to get the answer.`;
+    if (item.status !== 'open') return 'Already resolved, do not ask again.\n' + formatItem(item);
+    const delivery = item.publishAt ? 'Hidden until ' + new Date(item.publishAt).toISOString() : 'Visible in the inbox';
+    return `id: ${id}\n${delivery}. Ask in chat now with the choices. On an explicit chat reply or cancellation call askplus_resolve for ${id}. Otherwise check askplus_wait in short intervals. Never ask twice.`;
+  },
+  async askplus_resolve({ id, note }) {
+    return resolveChat(id, note, detectContext().session);
   },
   async askplus_script(args) {
     const context = detectContext(args.cwd || process.cwd());
@@ -160,19 +192,20 @@ const handlers = {
     const id = item.number ?? item.id;
     return `Posted to the inbox. id: ${id}\nTell the user in chat: the script is waiting, ${itemRef(item)} ${itemLink(item)}\nShow the same command in your chat as a bash code block too. Call askplus_wait with this id to get the output and exit code.`;
   },
-  async askplus_wait({ ids, timeout_seconds: seconds = 50 }) {
+  async askplus_wait({ ids, timeout_seconds: seconds = 5 }) {
     if (!Array.isArray(ids) || !ids.length) throw new Error('ids is required');
-    const timeoutSeconds = Math.max(1, Math.min(Number(seconds) || 50, MAX_WAIT));
+    const timeoutSeconds = Math.max(1, Math.min(Number(seconds) || 5, MAX_WAIT));
     const result = await waitForItems(ids, { timeoutSeconds });
-    if (!result.ready.length) return `PENDING: the human has not answered ${ids.join(', ')}. Call askplus_wait again.`;
+    if (!result.ready.length) return `PENDING: the human has not answered ${ids.join(', ')}. Check chat before waiting again.`;
     return result.ready.map(formatItem).join('\n\n');
   },
   async askplus_pickup(args) {
     const context = detectContext(args.cwd || process.cwd());
     const query = new URLSearchParams({ project: args.project || context.project });
     if (args.chat) query.set('chat', args.chat);
-    const { items } = await api('GET', `/api/pickup?${query}`);
-    return items.length ? items.map(formatItem).join('\n\n') : 'No uncollected answers.';
+    if (context.session) query.set('session', context.session);
+    const { items, reminders } = await api('GET', `/api/pickup?${query}`);
+    return [...items.map(formatItem), reminderContext(reminders)].filter(Boolean).join('\n\n') || 'No uncollected answers.';
   },
   async askplus_ack({ id }) {
     await api('POST', `/api/items/${encodeURIComponent(id)}/ack`, {});
@@ -207,18 +240,26 @@ async function handle(message) {
   if (method === 'initialize') {
     return {
       protocolVersion: params?.protocolVersion ?? '2025-06-18',
-      capabilities: { tools: {} },
+      capabilities: { tools: {}, resources: {} },
       serverInfo: { name: 'askplus', version: VERSION },
-      instructions: 'Use askplus_ask for any question, approval or task for the human, instead of asking in chat. Then askplus_wait for the answer. For a script the human must run, show the command in chat and post it with askplus_script, which gives them a Run button.',
+      instructions: 'Ask in chat first. Schedule a delayed fallback for real decisions with askplus_ask. On chat reply or cancellation call askplus_resolve. Check askplus_wait for inbox outcomes and never ask again after either side settles. For a script the human must run, show the command in chat and post it with askplus_script, which gives them a Run button.',
     };
   }
   if (method === 'ping') return {};
+  if (method === 'resources/list') return { resources: [INBOX] };
+  if (method === 'resources/templates/list') return { resourceTemplates: [] };
+  if (method === 'resources/read') {
+    if (params?.uri !== INBOX.uri) throw Object.assign(new Error('Unknown resource'), { rpcCode: -32002 });
+    const text = readFileSync(new URL('../web/inbox-mcp.html', import.meta.url), 'utf8');
+    return { contents: [{ ...INBOX, text }] };
+  }
   if (method === 'tools/list') return { tools: TOOLS };
   if (method === 'tools/call') {
     const handler = handlers[params?.name];
-    if (!handler) return { content: [{ type: 'text', text: `Unknown tool ${params?.name}` }], isError: true };
+    if (!Object.hasOwn(handlers, params?.name)) return { content: [{ type: 'text', text: `Unknown tool ${params?.name}` }], isError: true };
     try {
-      return { content: [{ type: 'text', text: await handler(params.arguments ?? {}) }] };
+      const result = await handler(params.arguments ?? {});
+      return typeof result === 'string' ? { content: [{ type: 'text', text: result }] } : result;
     } catch (err) {
       return { content: [{ type: 'text', text: `askplus error: ${err.message}` }], isError: true };
     }

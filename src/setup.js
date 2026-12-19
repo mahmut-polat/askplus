@@ -11,7 +11,7 @@ const MD_START = '<!-- askplus:start -->';
 const MD_END = '<!-- askplus:end -->';
 const TOML_START = '# askplus:start';
 const TOML_END = '# askplus:end';
-const APP_PARTS = ['bin', 'src', 'web', 'skill', 'plugins', 'extensions', '.claude-plugin', 'package.json'];
+const APP_PARTS = ['bin', 'src', 'web', 'skill', 'plugins', 'extensions', '.claude-plugin', '.agents/plugins/marketplace.json', 'package.json'];
 const isWindows = process.platform === 'win32';
 
 // The app was called askito before. Setup moves its data and takes the old
@@ -55,7 +55,8 @@ function adapters() {
     },
     {
       id: 'codex',
-      name: 'OpenAI Codex',
+      name: 'OpenAI Codex / ChatGPT desktop',
+      chatgpt: true,
       detect: () => onPath('codex') || exists(inHome('.codex')),
       toml: inHome('.codex', 'config.toml'),
       skills: [inHome('.codex', 'skills')],
@@ -150,20 +151,21 @@ export function rulesBlock() {
   const languageLine = rule ? `\n- ${rule}` : '';
   return localize(`## askplus inbox (mandatory)
 
-This rule is mandatory and takes priority over any habit or other instruction to ask in the chat. Every question, decision, approval and human-only task for the user goes to the askplus inbox. Do not ask them in the chat, and do not use chat question tools such as AskUserQuestion or end-of-turn buttons. The user runs many chats at once and answers them from one page. The only exception is an askplus command that fails.
-
+Ask in ordinary chat text first. Only schedule a fallback for an actual unanswered decision, approval or human-only task. Skip routine conversation, rhetorical questions, progress updates and decisions you can make yourself. Do not use blocking question dialogs such as AskUserQuestion because they can stay open after the inbox is answered.
+- Schedule once without --wait, immediately show the complete question and choices in chat, and keep the returned ID internally. The local reminder stays invisible for 120 seconds. If still open it appears automatically in askplus. Use --delay 0 only for explicit immediate delivery.
+- When the user answers or cancels in chat, immediately run \`~/.askplus/bin/askplus resolve ID "Chat outcome"\` or askplus_resolve. Only resolve the matching request, never infer an answer from unrelated messages. If the inbox already answered, closed or removed it, use that result. Never require another response. A reminder closure is not authorization. For a new decision use a new ID.
 - Command: \`~/.askplus/bin/askplus\`, or the \`askplus_*\` MCP tools.
-- Post: \`~/.askplus/bin/askplus ask "Title" --body "Context" --option "A" --option "B" --recommend 1 --chat "short name" --wait\`. Use \`approve\` for a go-ahead and \`task\` for something only the user can do. Give every \`approve\` its own button words that answer the title, in the language you write it in: \`--yes "Yes, delete the 40 lines" --no "No, keep them"\`.
+- Post: \`~/.askplus/bin/askplus ask "Title" --body "Context" --option "A" --option "B" --recommend 1 --chat "short name"\`. Use \`approve\` for a go-ahead and \`task\` for something only the user can do. Give every \`approve\` its own button words that answer the title, in the language you write it in: \`--yes "Yes, delete the 40 lines" --no "No, keep them"\`.
 - A command or script the user has to run on this computer always goes in the chat, as its own \`bash\` code block. Never put it in the body of an askplus item and never post a \`task\` for it. Post only \`~/.askplus/bin/askplus script "Title" --chat "short name" --cwd DIR --wait -- program args\` with the same command (or \`askplus_script\`). That item tells the user the script is waiting in this chat, and its Run button runs it and shows the output and exit code in the inbox. There is no shell, so name a script file rather than a pipeline. If the user runs it in the chat instead, close the item with \`askplus done ID "what came of it"\`.
-- Every item has a number, such as 42. In the chat, name an item only by the line \`ask\` prints: \`askplus #42 "Title" http://askplus.localhost:4517/#42\`. The link opens that item in the inbox, and \`/askplus-panel 42\` opens it in the Claude panel. Commands take the bare number: \`askplus wait 42\`, \`askplus done 42 "what you did"\`. ID below means that number.
+- Keep reminder IDs out of the question. For an already published item you can share its printed reference and link. Scripts retain their Run button and go straight to the inbox.
 - Write the title and body for someone who has not seen this chat.${languageLine}
 - One item per question, approval or task. Never bundle several into one item: the user answers, sets aside and tracks each one on its own.
 - Every page the user will want to open again (a published artifact, report, preview, shared document) goes to the Links tab: \`~/.askplus/bin/askplus link "Title" URL\` or \`askplus_link\`. In Claude Code, published artifacts are added by a hook; check they show up.
 - Every file you make for the user on this computer (video, PDF, Markdown report, image, export) goes to the Files tab the same way: \`~/.askplus/bin/askplus link "Title" /full/path/to/file\`. A click there opens the file or its folder. Many files from one job (a batch of videos, screenshots, exports) go in as their folder, once, never file by file.
-- Wait with a background command if your tool wakes you when it exits. Otherwise use \`askplus_wait\` or \`~/.askplus/bin/askplus wait ID --timeout 100\` and repeat on exit code 4.
+- After showing the question, listen for the same ID with a background wait if supported. Otherwise poll askplus_wait or \`~/.askplus/bin/askplus wait ID --timeout 5\` in short rounds while blocked. Check incoming chat messages between rounds. Stop waiting on a chat reply, done or dismissed. If the inbox answers, acknowledge it in chat and act once.
 - Keep working on whatever does not depend on the answer.
 - At session start run \`~/.askplus/bin/askplus pickup\` for answers given after a chat ended, and \`ack\` the ones that are yours. If it shows \`key: first-run-broadcast\`, follow "First run" in the guide below.
-- The user must be able to see what came of every answer. Run \`~/.askplus/bin/askplus progress ID "what you are doing"\` as soon as you start on it, and \`~/.askplus/bin/askplus done ID "what you did"\` when finished.
+- For answers collected from the inbox, report the outcome there. Run \`~/.askplus/bin/askplus progress ID "what you are doing"\` as soon as you start on it, and \`~/.askplus/bin/askplus done ID "what you did"\` when finished.
 - If you are told no chat is following an answer in your project, take it over with \`~/.askplus/bin/askplus claim ID\` and see it through.
 - If askplus fails, ask in the chat and say so.
 
@@ -253,8 +255,7 @@ function installClaudePanel(tool, log, notices) {
   }
 }
 
-// A rule in a text file can be forgotten after a long chat. These hooks hold
-// the line: they refuse chat questions and restore the rule after a compaction.
+// Keep ordinary chat text available and avoid independent blocking dialogs.
 function claudeHooks() {
   const entry = (name, matcher) => ({
     ...(matcher ? { matcher } : {}),
@@ -393,7 +394,14 @@ function removeJsonServer(file, key, log, name = 'askplus') {
 
 function replaceBlock(existing, start, end, block) {
   const pattern = new RegExp(`\\n*${start}[\\s\\S]*?${end}\\n?`);
-  const stripped = existing.replace(pattern, '\n').replace(/^\n+/, '');
+  // Codex inserts new project and plugin tables before trailing comments,
+  // including our end marker. Preserve every table after the MCP entry.
+  const stripped = existing.replace(pattern, (match) => {
+    if (start !== TOML_START) return '\n';
+    const body = match.slice(match.indexOf(start) + start.length, match.lastIndexOf(end));
+    const next = body.search(/^\s*\[(?!mcp_servers\.askplus\])/m);
+    return next < 0 ? '\n' : '\n' + body.slice(next);
+  }).replace(/^\n+/, '');
   if (!block) return stripped.trimEnd() ? `${stripped.trimEnd()}\n` : '';
   const prefix = stripped.trimEnd() ? `${stripped.trimEnd()}\n\n` : '';
   return `${prefix}${start}\n${block}\n${end}\n`;
@@ -422,6 +430,44 @@ function removeBlock(file, start, end, log) {
 function tomlBlock() {
   const { command, args } = mcpCommand();
   return `[mcp_servers.askplus]\ncommand = ${JSON.stringify(command)}\nargs = ${JSON.stringify(args)}\ntool_timeout_sec = 130`;
+}
+
+// Keep the OpenAI marketplace separate from the Claude registry, even though
+// they share an install directory and a public plugin name.
+function codexPlugin(...args) {
+  return execFileSync('codex', ['plugin', ...args], { encoding: 'utf8', timeout: 30000, windowsHide: true });
+}
+
+function configureChatGPT(log, notices, remove = false) {
+  const id = 'askplus-panel@askplus';
+  const dir = appDir();
+  try {
+    if (!onPath('codex') && !onPath('codex.exe')) {
+      if (remove) return;
+      throw new Error('codex CLI unavailable');
+    }
+    const { marketplaces } = JSON.parse(codexPlugin('marketplace', 'list', '--json'));
+    const existing = marketplaces.find((entry) => entry.name === 'askplus');
+    if (existing && fs.realpathSync(existing.root) !== fs.realpathSync(dir)) {
+      if (remove) return;
+      throw new Error('marketplace name askplus is already in use at ' + existing.root);
+    }
+    if (remove) {
+      if (!existing) return;
+      const { installed } = JSON.parse(codexPlugin('list', '-m', 'askplus', '--json'));
+      if (installed.some((entry) => entry.pluginId === id)) codexPlugin('remove', id);
+      codexPlugin('marketplace', 'remove', 'askplus');
+      log.push('removed ChatGPT plugin');
+      return;
+    }
+    if (!existing) codexPlugin('marketplace', 'add', dir);
+    codexPlugin('add', id);
+    log.push('ChatGPT desktop plugin installed. Use $askplus-panel in a new Codex chat.');
+  } catch (err) {
+    notices.push('SKIPPED ChatGPT plugin: ' + err.message.split('\n')[0]);
+    if (!remove) notices.push('  With a current Codex CLI and the askplus marketplace name free, run:',
+      '    codex plugin marketplace add "' + dir + '"', '    codex plugin add ' + id);
+  }
 }
 
 function claudeCli(args) {
@@ -561,6 +607,7 @@ export async function runSetup(values) {
     for (const tool of tools) {
       const targets = [tool.mcp?.file, tool.toml, tool.rules, tool.settings,...(tool.skills ?? []).map((d) => path.join(d, 'askplus', 'SKILL.md'))].filter(Boolean);
       out(`${tool.name}:`);
+      if (tool.chatgpt) out('  ChatGPT plugin askplus-panel@askplus');
       targets.forEach((target) => out(`  ${target}`));
     }
     return 0;
@@ -581,6 +628,7 @@ export async function runSetup(values) {
     (tool.skills ?? []).forEach((dir) => installSkill(dir, log));
     if (tool.rules) writeBlock(tool.rules, MD_START, MD_END, rulesBlock(), log);
     if (tool.settings) setClaudeHooks(tool.settings, log);
+    if (tool.chatgpt) configureChatGPT(log, notices);
     if (tool.panel) installClaudePanel(tool, log, notices);
   }
   log.forEach((line) => out(line));
@@ -619,6 +667,7 @@ export async function runUninstall(values) {
     for (const dir of tool.skills ?? []) fs.rmSync(path.join(dir, 'askplus'), { recursive: true, force: true });
     if (tool.rules) removeBlock(tool.rules, MD_START, MD_END, log);
     if (tool.settings) removeClaudeHooks(tool.settings, log);
+    if (tool.chatgpt) configureChatGPT(log, log, true);
     if (tool.panel) uninstallClaudePanel(tool, log);
   }
   fs.rmSync(path.join(inHome('.agents', 'skills'), 'askplus'), { recursive: true, force: true });

@@ -4,12 +4,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { cloudStatus, DEFAULT_SERVER, login, logout } from './cloud.js';
-import { api, ensureServer, formatItem, inboxUrl, itemLink, itemRef, status, stopServer, waitForItems } from './client.js';
+import { CHAT_DELAY_SECONDS } from './store.js';
+import { api, resolveChat, reminderContext, ensureServer, formatItem, inboxUrl, itemLink, itemRef, status, stopServer, waitForItems } from './client.js';
 import { detectContext } from './context.js';
 import { runHook } from './hooks.js';
 import { parseLinkTable } from './links.js';
 import { runMcp } from './mcp.js';
-import { filePath, readConfig, VERSION, writeConfig } from './paths.js';
+import { filePath, getPort, readConfig, VERSION, writeConfig } from './paths.js';
 import { serve } from './server.js';
 import { rulesBlock, runSetup, runUninstall, setWritingLanguage, WRITING_LANGUAGES, writingLanguage } from './setup.js';
 
@@ -22,6 +23,7 @@ Set up
   askplus setup [--tools claude,codex,...] [--dry-run]
   askplus uninstall [--purge]
   askplus instructions             Print the rules to paste into any other AI tool
+  askplus panel                    Issue a one-use ChatGPT side panel launch link
   askplus open [N] [--url]         Open the inbox in your browser (on item #N), or print its link
   askplus status | start | stop
   askplus alias "Name" [path]      Show a repository under a friendlier project name
@@ -46,6 +48,8 @@ For agents
                                    Show the user a script they run with one click in the inbox.
                                    Put the same command in your chat too. The output and exit
                                    code come back through wait. No shell: no pipes or &&.
+    --delay SECONDS                Delay inbox delivery (default 120, 0 for immediate)
+  askplus resolve ID "Chat outcome" Close a reminder answered or cancelled in chat
   askplus wait ID... [--all] [--timeout SECONDS] [--json]
   askplus pickup [--project NAME] [--chat NAME] [--json]
   askplus ack ID
@@ -62,8 +66,8 @@ Links (published artifacts, reports, previews the user opens again)
   askplus links import FILE         Add every address in a Markdown table
   askplus unlink ID|URL
 
-ID is the item's number, such as 42 (the inbox shows it as #42). Tell the user
-about an item as: askplus #42 "Title", with the link that ask and wait print.
+Ask in chat right away. Keep the item number for wait or resolve.
+Only unanswered reminders appear in the inbox after the delay.
 
 Exit codes for --wait and wait: 0 answered, 3 removed by the human, 4 timed out.
 `;
@@ -80,6 +84,7 @@ const OPTIONS = {
   key: { type: 'string' },
   wait: { type: 'boolean' },
   timeout: { type: 'string' },
+  delay: { type: 'string' },
   json: { type: 'boolean' },
   all: { type: 'boolean' },
   status: { type: 'string' },
@@ -133,6 +138,7 @@ async function post(kind, title, values, command) {
   const context = detectContext();
   const { item } = await api('POST', '/api/items', {
     kind,
+    delaySeconds: Number(values.delay ?? CHAT_DELAY_SECONDS),
     title,
     body: readBody(values),
     ...(kind === 'script' ? { command } : { options: parseOptions(values) }),
@@ -149,9 +155,13 @@ async function post(kind, title, values, command) {
     cwd: kind === 'script' && values.cwd ? path.resolve(values.cwd) : context.cwd,
     sessionId: context.session,
   });
-  // stdout carries only the number, so ID=$(askplus ask ...) keeps working; the
-  // line to show the user goes to stderr.
-  if (!values.json) console.error(`${itemRef(item)} ${itemLink(item)}`);
+  // A retry must not prompt the user for a decision they already made.
+  if (item.status !== 'open') {
+    if (!values.json) console.error('Already resolved. Do not ask again.\n' + formatItem(item));
+    print(values.json ? JSON.stringify(item, null, 2) : String(item.number ?? item.id));
+    return 0;
+  }
+  if (!values.json) console.error(item.publishAt ? `Chat first. #${item.number} reaches the inbox at ${new Date(item.publishAt).toISOString()} if still open. Use askplus resolve ${item.number} for a chat reply.` : `${itemRef(item)} ${itemLink(item)}`);
   if (!values.wait) {
     print(values.json ? JSON.stringify(item, null, 2) : String(item.number ?? item.id));
     return 0;
@@ -237,6 +247,11 @@ export async function main(argv) {
       else print(`sync is off here, but the server could not be told (${result.error}). Remove this computer on your account page`);
       return 0;
     }
+    case 'panel': {
+      const { ticket } = await api('POST', '/api/panel-ticket', {});
+      print(`http://askplus.localhost:${getPort()}/panel/start?ticket=${ticket}`);
+      return 0;
+    }
     case 'open': {
       await ensureServer();
       // askplus open 42 opens the page on item #42.
@@ -273,14 +288,21 @@ export async function main(argv) {
       if (!program.length) throw new Error('usage: askplus script "Title" [--cwd DIR] -- program args...');
       return post('script', rest.length > program.length ? rest[0] : undefined, values, program);
     }
+    case 'resolve':
+      if (!rest[1]) throw new Error('usage: askplus resolve ID "Chat outcome"');
+      print(await resolveChat(rest[0], rest[1], detectContext().session));
+      return 0;
     case 'wait':
       if (!rest.length) throw new Error('usage: askplus wait ID...');
       return outputResult(await waitForItems(rest, { timeoutSeconds: Number(values.timeout ?? 0), all: values.all }), values);
     case 'pickup': {
-      const query = new URLSearchParams({ project: values.project ?? detectContext().project });
+      const context = detectContext();
+      const query = new URLSearchParams({ project: values.project ?? context.project });
+      if (context.session) query.set('session', context.session);
       if (values.chat) query.set('chat', values.chat);
-      const { items } = await api('GET', `/api/pickup?${query}`);
+      const { items, reminders } = await api('GET', `/api/pickup?${query}`);
       print(values.json ? JSON.stringify(items, null, 2) : items.map(formatItem).join('\n\n') || 'no uncollected answers');
+      if (!values.json && reminders?.length) print(reminderContext(reminders));
       return 0;
     }
     case 'list': {
