@@ -91,6 +91,15 @@ function launchFile(file, reveal) {
   execFile(command, args, () => {});
 }
 
+const PATH = /(?<![\w/:.~\\-])(?:~\/[^\s`"'<>|]+|\/(?:[\w.@+-]+\/)+[^\s`"'<>|]*|[A-Za-z]:\\[^\s`"'<>|]+)/g
+const TRAILING = /[.,;:!?)\]}]+$/
+
+function itemPaths(item) {
+  const text = [item.title, item.body, ...(item.messages ?? []).map(m => m.text)].filter(Boolean).join('\n')
+  const found = [...text.matchAll(PATH)].map(m => m[0].replace(TRAILING, '')).filter(p => p.length > 2)
+  return [...new Set(found)];
+}
+
 // A path written in an item, as the reader clicked it: ~ expanded, absolute only.
 export function itemPath(item, written) {
   if (typeof written !== 'string' || !written.trim()) throw new HttpError(400, 'invalid_request', 'path is required');
@@ -126,7 +135,7 @@ export function createApp({
   const streams = new Set();
   const waiters = new Map();
   const running = new Map();
-  // The side panel can only read open items, never act as the human.
+  // Agent-issued preview tickets never grant permission to act.
   const tickets = new Map();
   const panelKey = createHmac('sha256', tokens.agent).update('askplus-panel-v1').digest('hex');
   // When the askplus panel inside each open chat last checked in, by session id.
@@ -231,7 +240,7 @@ export function createApp({
     broadcast();
     if (type === 'created' || type === 'reply') sendNotification(`ask++: ${item.project}`, item.title);
     // Never launch a separate Claude session for a Codex reminder.
-    if (type === 'answered' && !(item.chatFirst && item.agent === 'codex')) wakeLater(item.id, item.answer.at);
+    if (type === 'answered' && item.agent !== 'codex') wakeLater(item.id, item.answer.at);
   });
 
   function caller(req) {
@@ -313,27 +322,36 @@ export function createApp({
     }
     if (route === 'GET /api/panel') {
       const cookie = (req.headers.cookie ?? '').split(';').map(s => s.trim()).find(s => s.startsWith('askplus_panel='));
-      if (who !== 'agent' && !sameSecret(cookie?.slice('askplus_panel='.length), panelKey)) throw new HttpError(401, 'unauthorized', 'Open askplus-panel again');
+      if (!who && !sameSecret(cookie?.slice('askplus_panel='.length), panelKey)) throw new HttpError(401, 'unauthorized', 'Open askplus-panel again');
       const project = searchParams.get('project');
       const here = store.projectMap[project] ?? project;
       const waiting = store.list({ status: 'open' }).filter(i => !i.laterAt);
       const done = store.list({ status: 'answered' }).concat(store.list({ status: 'done' })
         .sort((a, b) => (b.answer?.at ?? b.createdAt).localeCompare(a.answer?.at ?? a.createdAt)).slice(0, 50));
       const saved = store.listLinks();
-      const groups = { waiting, done, links: saved.filter(i => !i.path), files: saved.filter(i => i.path) };
+      const groups = { waiting, later: store.list({ status: 'open' }).filter(i => i.laterAt), done, links: saved.filter(i => !i.path), files: saved.filter(i => i.path) };
       const counts = Object.fromEntries(Object.entries(groups).map(([key, group]) => [key, group.length]));
       const tab = searchParams.get('tab') || 'waiting';
       if (!Object.hasOwn(groups, tab)) throw new HttpError(400, 'invalid_tab', 'Unknown panel tab');
       const items = groups[tab].map(i => {
-        const base = { number: i.number, kind: i.kind, title: i.title, project: i.project,
-          chat: i.chatTitle || i.chat, body: i.body?.slice(0, 4000), createdAt: i.createdAt, urgent: i.urgent };
+        const base = { id: i.id, revision: i.updatedAt, number: i.number, kind: i.kind, title: i.title, project: i.project,
+          chat: i.chatTitle || i.chat, body: i.body, createdAt: i.createdAt, urgent: i.urgent };
         if (tab === 'links' || tab === 'files') return { ...base, id: i.id, kind: i.path ? 'file' : 'link',
           url: i.url, path: i.path, createdAt: i.updatedAt };
+        Object.assign(base, {
+          status: i.status, paths: itemPaths(i), options: i.options, multi: i.multi, yes: i.yes, no: i.no, hasChat: Boolean(i.chatLink),
+          followUp: i.messages?.findLast(m => m.from === 'agent' && m.kind === 'question')?.text,
+        });
+        if (i.script) {
+          base.script = i.script;
+          base.rerunnable = i.answer?.decision === 'ran';
+          if (i.run) base.run = { ...i.run, output: i.run.output.slice(-4000) };
+        }
         if (tab === 'done') base.outcome = [i.answer?.decision, i.answer?.choices?.join(', '), i.answer?.comment,
           i.messages?.findLast(m => m.kind === 'result' || m.kind === 'progress')?.text].filter(Boolean).join(' · ').slice(0, 4000);
         return base;
       });
-      return sendJson(res, 200, { here, tab, counts, items });
+      return sendJson(res, 200, { here, tab, counts, items, interactive: who === 'human' });
     }
 
     if (route === 'GET /api/events') {
@@ -463,7 +481,9 @@ export function createApp({
       if (linkAction === 'open' || linkAction === 'reveal') {
         // Only the person at the inbox opens files, and only files on the list.
         require_(who, 'human');
+        const revision = req.headers['content-type']?.startsWith('application/json') ? (await readJson(req)).revision : undefined;
         const link = store.getLink(linkId);
+        if (revision !== undefined && revision !== link.updatedAt) throw new HttpError(409, 'changed', 'File changed');
         if (!link.path) throw new HttpError(400, 'not_a_file', 'only file entries open on this computer');
         if (!fs.existsSync(link.path)) throw new HttpError(404, 'file_missing', 'the file is no longer there');
         const reveal = linkAction === 'reveal' || isRunnable(link.path);
@@ -503,6 +523,16 @@ export function createApp({
     if (req.method !== 'POST' || !action) throw new HttpError(404, 'not_found', 'unknown route');
 
     const body = await readJson(req);
+    // Compare at mutation time. A poll, another panel or a chat reply may
+    // have changed the item while the person was reading the question.
+    if (who === 'human' && body.revision !== undefined) {
+      const item = store.get(id);
+      const stale = action === 'stop' ? item.run?.startedAt !== body.revision : item.updatedAt !== body.revision;
+      if (stale || item.status !== body.status) throw new HttpError(409, 'changed', 'Item changed');
+      if (item.run?.state === 'running' && !['stop', 'chat', 'open'].includes(action)) {
+        throw new HttpError(409, 'running', 'Stop the running command first');
+      }
+    }
     if (action === 'resolve') {
       require_(who, 'agent');
       return sendJson(res, 200, store.resolveChat(id, body));

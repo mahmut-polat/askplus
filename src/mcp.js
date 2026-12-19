@@ -3,7 +3,8 @@ import readline from 'node:readline';
 import { CHAT_DELAY_SECONDS } from './store.js';
 import { api, resolveChat, reminderContext, formatItem, itemLink, itemRef, waitForItems } from './client.js';
 import { detectContext } from './context.js';
-import { VERSION } from './paths.js';
+import { randomBytes } from 'node:crypto';
+import { getPort, uiToken, VERSION } from './paths.js';
 
 const INBOX = { uri: 'ui://askplus/inbox-v2.html', name: 'ask++', mimeType: 'text/html;profile=mcp-app' };
 const MAX_WAIT = 110;
@@ -235,7 +236,11 @@ const handlers = {
   },
 };
 
-const PANEL = { uri: 'ui://askplus/side-panel-v1.html', name: 'ask++', mimeType: INBOX.mimeType };
+const PANEL = { uri: 'ui://askplus/side-panel-v2.html', name: 'ask++', mimeType: INBOX.mimeType };
+// Only the app-only data tool issues this process-local binding. The model
+// entrypoint never returns it or receives a tool for changing an item.
+const panelBinding = randomBytes(24).toString('hex');
+const panelActions = ['answer', 'dismiss', 'later', 'close', 'reopen', 'run', 'stop', 'chat', 'open', 'file', 'reveal'];
 const panelTools = [
   {
     name: 'askplus_panel', title: 'ask++', description: 'Open the live ask++ project inbox.',
@@ -245,11 +250,42 @@ const panelTools = [
   },
   {
     name: 'askplus_panel_data', description: 'Refresh a tab of the ask++ panel.',
-    inputSchema: { type: 'object', properties: { tab: { type: 'string', enum: ['waiting', 'done', 'links', 'files'] }, project: { type: 'string' } } },
+    inputSchema: { type: 'object', properties: { tab: { type: 'string', enum: ['waiting', 'later', 'done', 'links', 'files'] }, project: { type: 'string' } } },
     annotations: { readOnlyHint: true, openWorldHint: false },
     _meta: { ui: { visibility: ['app'] } },
   },
+  {
+    name: 'askplus_panel_action', description: 'Apply a button press to an existing inbox item or saved file.',
+    inputSchema: { type: 'object', required: ['binding', 'id', 'action', 'revision'], additionalProperties: false,
+      properties: {
+        binding: { type: 'string' }, id: { type: 'string' }, action: { type: 'string', enum: panelActions },
+        revision: { type: 'string' }, status: { type: 'string' }, decision: { type: 'string' },
+        comment: { type: 'string' }, choices: { type: 'array', items: { type: 'string' } },
+        later: { type: 'boolean' }, path: { type: 'string' },
+      } },
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+    _meta: { ui: { visibility: ['app'] } },
+  },
 ];
+
+async function panelAction(args) {
+  const { binding, action, id, revision, status, decision, comment, choices, later, path } = args;
+  const file = action === 'file' || action === 'reveal';
+  if (binding !== panelBinding || !panelActions.includes(action) || typeof id !== 'string' ||
+      !/^[a-z0-9]+$/.test(id) || !revision || (!file && !status)) throw new Error('Invalid panel action');
+  // The app can only run an existing script by ID. No executable or arguments
+  // from the widget enter the command runner. Keep the UI cookie in this process.
+  const route = file ? 'links/' + id + '/' + (action === 'file' ? 'open' : 'reveal') : 'items/' + id + '/' + action;
+  const origin = 'http://127.0.0.1:' + getPort();
+  const response = await fetch(origin + '/api/' + route, {
+    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
+    headers: { Origin: origin, Cookie: 'askplus_ui=' + uiToken(), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ revision, status, decision, comment, choices, later, path }),
+  });
+  const result = await response.json();
+  return { content: [{ type: 'text', text: response.ok ? 'Updated' : 'Action failed' }],
+    isError: !response.ok, _meta: { actionResult: { ok: response.ok, status: response.status, error: result.error } } };
+}
 
 function panelHtml() {
   const read = name => readFileSync(new URL('../web/panel.' + name, import.meta.url), 'utf8');
@@ -260,9 +296,14 @@ function panelHtml() {
 
 async function panelCall(name, args) {
   if (!panelTools.some(t => t.name === name)) throw new Error('Unknown panel tool');
+  if (name === 'askplus_panel_action') return panelAction(args);
   const project = args.project || detectContext(args.cwd || process.cwd()).project;
   const query = new URLSearchParams({ project, tab: args.tab || 'waiting' });
   const panel = await api('GET', '/api/panel?' + query);
+  if (name === 'askplus_panel_data') {
+    panel.binding = panelBinding;
+    panel.interactive = true;
+  }
   return { content: [{ type: 'text', text: panel.counts.waiting + ' waiting' }], _meta: { panel } };
 }
 

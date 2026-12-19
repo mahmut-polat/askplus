@@ -648,14 +648,9 @@ export const register: Register = on => {
       const isOpen = item.id === openId
       const toggle = () => void update($, selected, () => (isOpen ? null : item.id))
       return (
-        <Box flexDirection="row" gap="sm" alignItems="flex-start">
-          <Box width={5} flexShrink={0} paddingTop="xs">
-            <Text tabular weight="semibold" dimColor>
-              {itemNumber(item)}
-            </Text>
-          </Box>
-          <Svg source={kindSvg(item.kind)} alt={t(kindLabel(item.kind))}width={32} height={32} />
-          <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
+        <Box flexDirection="row" gap="sm" alignItems="flex-start" padding="sm" borderStyle="round" borderColor={isOpen ? "#279f91" : "#80808044"} backgroundColor={isOpen ? "#279f9114" : "#80808012"}>
+          <Svg source={kindSvg(item.kind)} alt={t(kindLabel(item.kind))} width={36} height={36} />
+          <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0} gap="xs">
             <Button key={`toggle-${item.id}`} plain onPress={toggle}>
               <Text weight="semibold">{item.title}</Text>
             </Button>
@@ -675,10 +670,10 @@ export const register: Register = on => {
                 ''
               )}
               <Text size="caption" dimColor>
-                {`  ${stamp(item.createdAt)}`}
+                {`  ·  ${stamp(item.createdAt)}  ·  ${itemNumber(item)}`}
               </Text>
             </Button>
-            {chatName(item) ? (
+            {chatName(item) && (isOpen || chatName(item) !== item.project) ? (
               <Button key={`toggle-chat-${item.id}`} plain onPress={toggle}>
                 <Text size="caption" dimColor>
                   {`${t('chatLabel')}: `}
@@ -711,8 +706,8 @@ export const register: Register = on => {
     }
 
     const linkRow = (entry: LinkEntry) => (
-      <Box flexDirection="row" gap="sm" alignItems="flex-start">
-        <Svg source={kindSvg(entry.path ? 'file' : 'link')} alt={t(entry.path ? 'tabFiles' : 'tabLinks')} width={32} height={32} />
+      <Box flexDirection="row" gap="sm" alignItems="flex-start" padding="sm" borderStyle="round" borderColor="#80808044" backgroundColor="#8080800e">
+        <Svg source={kindSvg(entry.path ? 'file' : 'link')} alt={t(entry.path ? 'tabFiles' : 'tabLinks')} width={36} height={36} />
         <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0} gap="xs">
           {entry.path ? (
             <Button key={`file-${entry.id}`} plain onPress={() => void openFile($, entry.id, 'open')}>
@@ -752,7 +747,7 @@ export const register: Register = on => {
     const linksBody = !linkMode ? null : shownLinks.length ? (
       linkGroups.map(group => (
         <Box flexDirection="column" gap="md">
-          {projects.length > 1 && !active ? <Text weight="bold">{projectName(group.project)}</Text> : null}
+          {projects.length > 1 && !active ? <Text size="heading" weight="bold" color="#279f91">{projectName(group.project)}</Text> : null}
           {group.days.map(day => (
             <Box flexDirection="column" gap="md">
               <Text size="caption" weight="semibold" dimColor>
@@ -777,7 +772,7 @@ export const register: Register = on => {
       <Box flexDirection="column" padding="md" gap="lg">
         <Box flexDirection="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap="sm">
           <Box flexDirection="row" alignItems="center" gap="sm">
-            <Text size="title" weight="bold" tabular>
+            <Text size="title" weight="bold" color="#279f91" tabular>
               {linkMode ? shownLinks.length : shown.length}
             </Text>
             <Text size="heading">{t(heading)}</Text>
@@ -821,7 +816,7 @@ export const register: Register = on => {
             {groups.map(group => (
               <Box key={`project-group-${group.project}`} flexDirection="column" gap="md">
                 <Box flexDirection="row" alignItems="center" gap="sm">
-                  <Text weight="bold">{projectName(group.project)}</Text>
+                  <Text size="heading" weight="bold" color="#279f91">{projectName(group.project)}</Text>
                   <Text size="caption" dimColor tabular>
                     {group.days.reduce((sum, day) => sum + day.items.length, 0)}
                   </Text>

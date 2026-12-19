@@ -118,7 +118,11 @@ If the chat has already ended, your answer stays in the inbox. The next session 
 
 Setup registers the **ask++** MCP App with the [thread and global entrypoints](https://developers.openai.com/plugins/build/extensions). Open **ask++** from the thread's side panel menu to keep it beside your chat, or use the global sidebar for a larger view. Existing chats may need a restart after an upgrade. The old localhost preview remains separate.
 
-The panel refreshes every four seconds. Waiting excludes items marked Later. Done combines answered items with the latest 50 completed items. Links and Files show saved pages and local file paths. Select a project to filter, sort by newest, oldest, urgency or project, or enter an item number like `#42`. The project detected from the working directory appears first when it has matches. The panel is read-only. Reply in chat or use the inbox to act on an item.
+The panel refreshes every four seconds. Waiting excludes items marked Later. Done combines answered items with the latest 50 completed items. Links and Files show saved pages and local file paths. Select a project to filter, sort by newest, oldest, urgency or project, or enter an item number like `#42`. The project detected from the working directory appears first when it has matches. Open a card to answer in your own words, choose options, approve or reject a request, mark a task done or blocked, or move it to Later. Use Done to review results or reopen a decision. File cards can open or reveal saved files.
+
+A command card shows the stored program, arguments and working folder before you press Run. Follow the output, stop a running command, or review its exit status in Done. The panel refreshes every second while a command is running. Run again starts a new execution.
+
+The app checks the item version before acting. If chat or another panel already handled it, the list refreshes and the stale action is rejected. The action tool is scoped to the app UI. A preview opened with an agent ticket stays read-only. If you see the old preview with an address bar, open **ask++** from the side panel menu in a new session.
 
 Use `$askplus-panel` to request the app from chat with the working directory supplied explicitly. Use `$askplus-panel 42` for an open item.
 

@@ -1264,9 +1264,9 @@ describe('end to end', () => {
     await assert.rejects(cli('answer', 'abc'), /unknown command/);
   });
 
-  test('ChatGPT plugin exposes a read-only MCP app in each thread and the global sidebar', async t => {
+  test('ChatGPT plugin exposes an interactive MCP app in each thread and the global sidebar', async t => {
     const session = mcpSession(t, 'mcp-panel');
-    const [open, data] = (await session.call('tools/list', {})).result.tools;
+    const [open, data, action] = (await session.call('tools/list', {})).result.tools;
     assert.deepEqual(open._meta['openai/ui'].entrypoints, [{type:'thread'}, {type:'global'}]);
     assert.deepEqual(data._meta.ui.visibility, ['app']);
     const uri = open._meta.ui.resourceUri;
@@ -1279,7 +1279,42 @@ describe('end to end', () => {
     assert.equal(first._meta.panel.tab, 'waiting');
     assert.equal(first._meta.panel.here, path.basename(fakeHome));
     assert.ok((await call('askplus_ask')).isError);
-    for (const tab of ['waiting','done','links','files']) {
+    assert.deepEqual(action._meta.ui.visibility, ['app']);
+    assert.equal(first._meta.panel.binding, undefined);
+    const panel = async (tab = 'waiting') => (await call(data.name, {tab}))._meta.panel;
+    const { binding } = await panel();
+    assert.ok(binding);
+    const post = async (...args) => JSON.parse((await cli(...args)).stdout);
+    const press = (item, op, fields = {}) => call(action.name, {
+      binding, id:item.id, action:op, revision:item.updatedAt ?? item.revision, status:item.status, ...fields,
+    });
+    for (const decision of ['approved', 'rejected']) {
+      const item = await post('approve', 'Panel decision', '--delay', '0', '--json');
+      assert.ok((await press(item, 'answer', {decision, binding:'wrong'})).isError);
+      assert.equal((await press(item, 'answer', {decision})).isError, false);
+      assert.equal((await press(item, 'answer', {decision}))._meta.actionResult.status, 409);
+      assert.match((await cli('wait', item.id, '--timeout', '3')).stdout, new RegExp(decision));
+    }
+    const q = await post('ask','Panel question','--option','Red','--option','Blue','--delay','0','--json');
+    assert.equal((await press(q,'later',{later:true})).isError,false);
+    const deferred = (await panel('later')).items.find(i => i.id === q.id);
+    assert.equal((await press(deferred,'answer',{decision:'option',choices:['2']})).isError,false);
+    assert.match((await cli('wait',q.id,'--timeout','3')).stdout,/Blue/);
+    const script = await post('script','Panel command','--cwd',fakeHome,'--json','--',process.execPath,'-e','console.log(12345)');
+    assert.equal((await press(script,'run')).isError,false);
+    await cli('wait', script.id, '--timeout', '5');
+    const result = (await panel('done')).items.find(i => i.id === script.id);
+    assert.match(result.run.output,/12345/);
+    assert.equal(result.run.exitCode,0);
+    const slow = await post('script','Stop command','--cwd',fakeHome,'--json','--',process.execPath,'-e','setTimeout(()=>{},15000)');
+    assert.equal((await press(slow,'run')).isError,false);
+    const running = (await panel()).items.find(i => i.id === slow.id);
+    assert.equal(running.run.state,'running');
+    assert.equal((await press(running,'run'))._meta.actionResult.status,409);
+    assert.equal((await press(running,'stop',{revision:running.run.startedAt})).isError,false);
+    await cli('wait',slow.id,'--timeout','5');
+    assert.equal((await panel('done')).items.find(i => i.id === slow.id).run.state,'finished');
+    for (const tab of ['waiting','later','done','links','files']) {
       const result = await call(data.name, {tab, project:'demo'});
       assert.equal(result._meta.panel.here, 'demo');
       assert.equal(result._meta.panel.items.length, result._meta.panel.counts[tab]);
