@@ -1,15 +1,28 @@
 <!doctype html>
 <html lang="tr">
+<head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ask++ · Gelen kutusu</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ask++</title>
 <link rel="stylesheet" href="/panel.css">
 <script defer src="/panel.js"></script>
+</head>
+<body>
 <header>
-  <div><strong>ask<span>++</span></strong><output>Bağlanıyor…</output></div>
-  <h1>Gelen kutusu <b></b></h1>
-  <input type="search" aria-label="Ara" placeholder="Başlık veya numara ara">
-  <select aria-label="Proje"><option value="">Tüm projeler</option></select>
+  <div class="heading"><strong>ask<span>++</span></strong><output>Bağlanıyor…</output><button id="refresh" aria-label="Yenile"></button></div>
+  <nav aria-label="Gelen kutusu"></nav>
+  <div class="projects" role="group" aria-label="Proje filtresi"></div>
+  <form>
+    <input type="search" aria-label="Ara" placeholder="Ara veya #42">
+    <button>Aç</button>
+    <select aria-label="Sıralama">
+      <option value="newest">En yeni</option>
+      <option value="oldest">En eski</option>
+      <option value="urgent">Önce acil</option>
+      <option value="project">Proje A–Z</option>
+    </select>
+  </form>
 </header>
-<main></main>
+<main aria-label="Kayıtlar"></main>
+</body>
 </html>

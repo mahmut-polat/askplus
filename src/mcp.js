@@ -144,7 +144,7 @@ const handlers = {
     const query = new URLSearchParams({ status: 'open' });
     if (project) query.set('project', project);
     const result = await api('GET', `/api/items?${query}`);
-    const items = result.items.filter(i => number === undefined || number === i.number)
+    const items = result.items.filter(i => number === undefined ? !i.laterAt : number === i.number)
       .map(({ number, title, project, kind, urgent, laterAt, createdAt, chat, body }) =>
         ({ number, title, project, kind, urgent, laterAt, createdAt, chat, body: body?.slice(0, 4000) }));
     const text = items.map(i => `${i.project} · ${i.kind} · ${itemRef(i)}`).join('\n') || 'No open items.';
@@ -235,26 +235,62 @@ const handlers = {
   },
 };
 
-async function handle(message) {
+const PANEL = { uri: 'ui://askplus/side-panel-v1.html', name: 'ask++', mimeType: INBOX.mimeType };
+const panelTools = [
+  {
+    name: 'askplus_panel', title: 'ask++', description: 'Open the live ask++ project inbox.',
+    inputSchema: { type: 'object', properties: { cwd: cwdField } },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    _meta: { ui: { resourceUri: PANEL.uri }, 'openai/ui': { entrypoints: [{ type: 'thread' }, { type: 'global' }] } },
+  },
+  {
+    name: 'askplus_panel_data', description: 'Refresh a tab of the ask++ panel.',
+    inputSchema: { type: 'object', properties: { tab: { type: 'string', enum: ['waiting', 'done', 'links', 'files'] }, project: { type: 'string' } } },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    _meta: { ui: { visibility: ['app'] } },
+  },
+];
+
+function panelHtml() {
+  const read = name => readFileSync(new URL('../web/panel.' + name, import.meta.url), 'utf8');
+  return read('html').replace('<link rel="stylesheet" href="/panel.css">', () => '<style>' + read('css') + '</style>')
+    .replace('<script defer src="/panel.js"></script>', '')
+    .replace('</body>', () => '<script>' + read('js') + '</script></body>');
+}
+
+async function panelCall(name, args) {
+  if (!panelTools.some(t => t.name === name)) throw new Error('Unknown panel tool');
+  const project = args.project || detectContext(args.cwd || process.cwd()).project;
+  const query = new URLSearchParams({ project, tab: args.tab || 'waiting' });
+  const panel = await api('GET', '/api/panel?' + query);
+  return { content: [{ type: 'text', text: panel.counts.waiting + ' waiting' }], _meta: { panel } };
+}
+
+async function handle(message, panelOnly) {
+  const resource = panelOnly ? PANEL : INBOX;
   const { method, params } = message;
   if (method === 'initialize') {
     return {
       protocolVersion: params?.protocolVersion ?? '2025-06-18',
       capabilities: { tools: {}, resources: {} },
-      serverInfo: { name: 'askplus', version: VERSION },
-      instructions: 'Ask in chat first. Schedule a delayed fallback for real decisions with askplus_ask. On chat reply or cancellation call askplus_resolve. Check askplus_wait for inbox outcomes and never ask again after either side settles. For a script the human must run, show the command in chat and post it with askplus_script, which gives them a Run button.',
+      serverInfo: { name: panelOnly ? 'askplus-view' : 'askplus', version: VERSION },
+      instructions: panelOnly ? 'Display the ask++ panel when requested.' : 'Ask in chat first. Schedule a delayed fallback for real decisions with askplus_ask. On chat reply or cancellation call askplus_resolve. Check askplus_wait for inbox outcomes and never ask again after either side settles. For a script the human must run, show the command in chat and post it with askplus_script, which gives them a Run button.',
     };
   }
   if (method === 'ping') return {};
-  if (method === 'resources/list') return { resources: [INBOX] };
+  if (method === 'resources/list') return { resources: [resource] };
   if (method === 'resources/templates/list') return { resourceTemplates: [] };
   if (method === 'resources/read') {
-    if (params?.uri !== INBOX.uri) throw Object.assign(new Error('Unknown resource'), { rpcCode: -32002 });
-    const text = readFileSync(new URL('../web/inbox-mcp.html', import.meta.url), 'utf8');
-    return { contents: [{ ...INBOX, text }] };
+    if (params?.uri !== resource.uri) throw Object.assign(new Error('Unknown resource'), { rpcCode: -32002 });
+    const text = panelOnly ? panelHtml() : readFileSync(new URL('../web/inbox-mcp.html', import.meta.url), 'utf8');
+    return { contents: [{ ...resource, text }] };
   }
-  if (method === 'tools/list') return { tools: TOOLS };
+  if (method === 'tools/list') return { tools: panelOnly ? panelTools : TOOLS };
   if (method === 'tools/call') {
+    if (panelOnly) {
+      try { return await panelCall(params?.name, params?.arguments ?? {}); }
+      catch (err) { return { content: [{ type: 'text', text: err.message }], isError: true }; }
+    }
     const handler = handlers[params?.name];
     if (!Object.hasOwn(handlers, params?.name)) return { content: [{ type: 'text', text: `Unknown tool ${params?.name}` }], isError: true };
     try {
@@ -267,7 +303,7 @@ async function handle(message) {
   throw Object.assign(new Error(`Method not found: ${method}`), { rpcCode: -32601 });
 }
 
-export function runMcp(input = process.stdin, output = process.stdout) {
+export function runMcp(input = process.stdin, output = process.stdout, panelOnly = false) {
   const send = (payload) => output.write(`${JSON.stringify({ jsonrpc: '2.0', ...payload })}\n`);
   const lines = readline.createInterface({ input });
   const pending = new Set();
@@ -283,7 +319,7 @@ export function runMcp(input = process.stdin, output = process.stdout) {
     }
     // Requests run concurrently, so a long wait does not block a ping.
     if (message.id === undefined) return;
-    const task = handle(message)
+    const task = handle(message, panelOnly)
       .then((result) => send({ id: message.id, result }))
       .catch((err) => send({ id: message.id, error: { code: err.rpcCode ?? -32603, message: err.message } }))
       .finally(() => pending.delete(task));

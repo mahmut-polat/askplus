@@ -116,7 +116,11 @@ If the chat has already ended, your answer stays in the inbox. The next session 
 
 ### ChatGPT desktop and Codex plugin
 
-Setup installs the local **ask++** plugin through the Codex CLI alongside the shared askplus MCP server. Start a new Codex chat in ChatGPT desktop and type `$askplus-panel` to keep a live, read-only inbox in the right panel of that chat. It refreshes every four seconds. Use the same command in another chat to open it there. Use `$askplus-panel 42` to show open item 42. MCP Apps clients render a searchable, read-only view with project filters, item details and refresh. Text-only clients show a list in chat. Ask for pending decisions in a project to see a summary in chat. Both clients use the same local data. The Claude Code panel also includes answer controls.
+Setup registers the **ask++** MCP App with the [thread and global entrypoints](https://developers.openai.com/plugins/build/extensions). Open **ask++** from the thread's side panel menu to keep it beside your chat, or use the global sidebar for a larger view. Existing chats may need a restart after an upgrade. The old localhost preview remains separate.
+
+The panel refreshes every four seconds. Waiting excludes items marked Later. Done combines answered items with the latest 50 completed items. Links and Files show saved pages and local file paths. Select a project to filter, sort by newest, oldest, urgency or project, or enter an item number like `#42`. The project detected from the working directory appears first when it has matches. The panel is read-only. Reply in chat or use the inbox to act on an item.
+
+Use `$askplus-panel` to request the app from chat with the working directory supplied explicitly. Use `$askplus-panel 42` for an open item.
 
 If setup reports `SKIPPED ChatGPT plugin`, check that a current Codex CLI is on PATH and that the marketplace name `askplus` is free or points to the installed app. Retry setup with `--tools codex`. To verify, run `codex plugin list -m askplus --json` and look for `askplus-panel@askplus` with `enabled` set to true. The [local plugin marketplace](https://developers.openai.com/plugins/build/plugins) does not publish to the public directory or connect chatgpt.com to this machine.
 

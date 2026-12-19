@@ -646,6 +646,11 @@ describe('server', () => {
     const list = (await call('GET', '/api/panel', { headers })).json().items;
     const row = list.find(i => i.number === item.number);
     assert.equal(row.title, item.title);
+    store.later(item.id, true);
+    const deferred = (await call('GET', '/api/panel', { headers })).json();
+    assert.ok(!deferred.items.some(i => i.number === item.number));
+    store.later(item.id, false);
+    assert.equal((await call('GET', '/api/panel?tab=invalid', { headers })).status, 400);
     assert.ok(!('sessionId' in row));
     assert.equal((await call('GET', '/api/items', { headers })).status, 401);
     assert.equal((await call('POST', '/api/items/' + item.id + '/answer', { headers, body: { decision: 'done' } })).status, 401);
@@ -1017,10 +1022,10 @@ describe('end to end', () => {
 
   // Killed when the test ends, also after a failed assertion: a child left
   // running keeps the whole test file from exiting.
-  function mcpSession(t) {
+  function mcpSession(t, command = 'mcp') {
     let buffer = '';
     const waiting = new Map();
-    const child = execFile(process.execPath, [BIN, 'mcp'], { env, cwd: fakeHome });
+    const child = execFile(process.execPath, [BIN, command], { env, cwd: fakeHome });
     child.on('error', () => {});
     t.after(() => child.kill());
     child.stdout.on('data', (chunk) => {
@@ -1259,6 +1264,28 @@ describe('end to end', () => {
     await assert.rejects(cli('answer', 'abc'), /unknown command/);
   });
 
+  test('ChatGPT plugin exposes a read-only MCP app in each thread and the global sidebar', async t => {
+    const session = mcpSession(t, 'mcp-panel');
+    const [open, data] = (await session.call('tools/list', {})).result.tools;
+    assert.deepEqual(open._meta['openai/ui'].entrypoints, [{type:'thread'}, {type:'global'}]);
+    assert.deepEqual(data._meta.ui.visibility, ['app']);
+    const uri = open._meta.ui.resourceUri;
+    const [resource] = (await session.call('resources/read', { uri })).result.contents;
+    assert.equal(resource.mimeType, 'text/html;profile=mcp-app');
+    assert.match(resource.text, /ui\/initialize/);
+    assert.doesNotMatch(resource.text, /src="\/panel|href="\/panel|localhost/);
+    const call = async (name, args = {}) => (await session.call('tools/call', { name, arguments: args })).result;
+    const first = await call(open.name);
+    assert.equal(first._meta.panel.tab, 'waiting');
+    assert.equal(first._meta.panel.here, path.basename(fakeHome));
+    assert.ok((await call('askplus_ask')).isError);
+    for (const tab of ['waiting','done','links','files']) {
+      const result = await call(data.name, {tab, project:'demo'});
+      assert.equal(result._meta.panel.here, 'demo');
+      assert.equal(result._meta.panel.items.length, result._meta.panel.counts[tab]);
+    }
+  });
+
   test('MCP chat resolution cancels fallback without granting approval', async (t) => {
     const session = mcpSession(t);
     const call = async (name, args) => (await session.call('tools/call', { name, arguments: args })).result.content[0].text;
@@ -1386,7 +1413,11 @@ describe('setup', () => {
     const json = (...parts) => JSON.parse(fs.readFileSync(path.join(app, ...parts), 'utf8'));
     const openai = json('.agents/plugins/marketplace.json').plugins[0];
     const claude = json('.claude-plugin/marketplace.json').plugins[0];
-    assert.equal(json(openai.source.path, '.codex-plugin/plugin.json').name, openai.name);
+    const plugin = json(openai.source.path, '.codex-plugin/plugin.json');
+    assert.equal(plugin.name, openai.name);
+    const server = json(openai.source.path, plugin.mcpServers).mcpServers['askplus-view'];
+    assert.equal(server.command, process.execPath);
+    assert.equal(server.args.at(-1), 'mcp-panel');
     assert.equal(json(claude.source, '.claude-plugin/plugin.json').name, claude.name);
     assert.ok(fs.existsSync(path.join(app, openai.source.path, 'skills/askplus-panel/SKILL.md')));
     assert.ok(fs.readFileSync(config, 'utf8').includes(project));

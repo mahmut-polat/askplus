@@ -306,16 +306,34 @@ export function createApp({
     if (route === 'POST /api/panel-ticket') {
       require_(who, 'agent');
       const ticket = randomBytes(24).toString('hex');
-      for (const [key, expiry] of tickets) if (expiry <= Date.now()) tickets.delete(key);
-      tickets.set(ticket, Date.now() + 60000);
+      const { project } = await readJson(req);
+      for (const [key, value] of tickets) if (value.expiry <= Date.now()) tickets.delete(key);
+      tickets.set(ticket, { expiry: Date.now() + 60000, project });
       return sendJson(res, 200, { ticket });
     }
     if (route === 'GET /api/panel') {
       const cookie = (req.headers.cookie ?? '').split(';').map(s => s.trim()).find(s => s.startsWith('askplus_panel='));
-      if (!sameSecret(cookie?.slice('askplus_panel='.length), panelKey)) throw new HttpError(401, 'unauthorized', 'Open askplus-panel again');
-      const items = store.list({ status: ['open'] }).map(({ number, kind, title, body, project, chat, createdAt, urgent, laterAt }) =>
-        ({ number, kind, title, body, project, chat, createdAt, urgent, laterAt }));
-      return sendJson(res, 200, { items });
+      if (who !== 'agent' && !sameSecret(cookie?.slice('askplus_panel='.length), panelKey)) throw new HttpError(401, 'unauthorized', 'Open askplus-panel again');
+      const project = searchParams.get('project');
+      const here = store.projectMap[project] ?? project;
+      const waiting = store.list({ status: 'open' }).filter(i => !i.laterAt);
+      const done = store.list({ status: 'answered' }).concat(store.list({ status: 'done' })
+        .sort((a, b) => (b.answer?.at ?? b.createdAt).localeCompare(a.answer?.at ?? a.createdAt)).slice(0, 50));
+      const saved = store.listLinks();
+      const groups = { waiting, done, links: saved.filter(i => !i.path), files: saved.filter(i => i.path) };
+      const counts = Object.fromEntries(Object.entries(groups).map(([key, group]) => [key, group.length]));
+      const tab = searchParams.get('tab') || 'waiting';
+      if (!Object.hasOwn(groups, tab)) throw new HttpError(400, 'invalid_tab', 'Unknown panel tab');
+      const items = groups[tab].map(i => {
+        const base = { number: i.number, kind: i.kind, title: i.title, project: i.project,
+          chat: i.chatTitle || i.chat, body: i.body?.slice(0, 4000), createdAt: i.createdAt, urgent: i.urgent };
+        if (tab === 'links' || tab === 'files') return { ...base, id: i.id, kind: i.path ? 'file' : 'link',
+          url: i.url, path: i.path, createdAt: i.updatedAt };
+        if (tab === 'done') base.outcome = [i.answer?.decision, i.answer?.choices?.join(', '), i.answer?.comment,
+          i.messages?.findLast(m => m.kind === 'result' || m.kind === 'progress')?.text].filter(Boolean).join(' · ').slice(0, 4000);
+        return base;
+      });
+      return sendJson(res, 200, { here, tab, counts, items });
     }
 
     if (route === 'GET /api/events') {
@@ -540,10 +558,10 @@ export function createApp({
   function page(req, res, url) {
     if (url.pathname === '/panel/start' && req.method === 'GET') {
       const ticket = url.searchParams.get('ticket');
-      const expiry = tickets.get(ticket);
+      const { expiry, project } = tickets.get(ticket) ?? {};
       tickets.delete(ticket);
       if (!expiry || expiry <= Date.now()) return sendJson(res, 401, { error: 'expired_ticket' });
-      res.writeHead(303, { ...SECURITY_HEADERS, Location: '/panel',
+      res.writeHead(303, { ...SECURITY_HEADERS, Location: project ? '/panel?project=' + encodeURIComponent(project) : '/panel',
         'Set-Cookie': `askplus_panel=${panelKey}; HttpOnly; SameSite=Strict; Path=/api/panel` });
       return res.end();
     }

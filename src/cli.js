@@ -192,6 +192,9 @@ export async function main(argv) {
     case 'serve':
       serve();
       return new Promise(() => {});
+    case 'mcp-panel':
+      await runMcp(process.stdin, process.stdout, true);
+      return 0;
     case 'mcp':
       await runMcp();
       return 0;
@@ -248,7 +251,7 @@ export async function main(argv) {
       return 0;
     }
     case 'panel': {
-      const { ticket } = await api('POST', '/api/panel-ticket', {});
+      const { ticket } = await api('POST', '/api/panel-ticket', { project: detectContext().project });
       print(`http://askplus.localhost:${getPort()}/panel/start?ticket=${ticket}`);
       return 0;
     }

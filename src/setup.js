@@ -576,6 +576,10 @@ function installApp(log) {
   }
   const shim = shimPath();
   const entry = path.join(target, 'bin', 'askplus.js');
+  // GUI hosts often have no node on PATH. Pin both executables in the local copy.
+  const viewServer = { command: process.execPath, args: [entry, 'mcp-panel'] };
+  writeAtomic(path.join(target, 'plugins', 'askplus-chatgpt', '.mcp.json'),
+    JSON.stringify({ mcpServers: { 'askplus-view': viewServer } }, null, 2) + '\n');
   writeShim(shim, entry);
   const oldShim = path.join(path.dirname(shim), isWindows ? `${OLD_NAME}.cmd` : OLD_NAME);
   if (fs.existsSync(oldShim)) writeShim(oldShim, entry);

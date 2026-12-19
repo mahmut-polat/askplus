@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "askplus-view": {
+      "command": "node",
+      "args": [
+        "-e",
+        "const path=require('node:path'); const home=process.env.ASKPLUS_HOME||path.join(require('node:os').homedir(),'.askplus'); import(require('node:url').pathToFileURL(path.join(home,'app','src','mcp.js')).href).then(m=>m.runMcp(process.stdin,process.stdout,true))"
+      ]
+    }
+  }
+}
